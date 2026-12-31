@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/keyplate-ppd",
+    "crates/keyplate-job",
+    "crates/keyplate-color",
+    "crates/keyplate-doc",
+    "crates/keyplate-net",
+    "crates/keyplate-scan",
+    "crates/keyplate-core",
+    "apps/keyplate-cli",
+    "apps/keyplate-spooler",
+    "apps/keyplate-sim",
+    "apps/keyplate-ui/src-tauri",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+yaml_serde = "0.10"
+tokio = { version = "1", features = ["full"] }
+clap = { version = "4", features = ["derive"] }
+moxcms = "0.7"
+image = "0.25"
+pdfium-render = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["charset"] }
+uuid = { version = "1", features = ["v4"] }
+keyplate-ppd = { path = "crates/keyplate-ppd" }
+keyplate-job = { path = "crates/keyplate-job" }
+keyplate-color = { path = "crates/keyplate-color" }
+keyplate-doc = { path = "crates/keyplate-doc" }
+keyplate-net = { path = "crates/keyplate-net" }
+keyplate-scan = { path = "crates/keyplate-scan" }
+keyplate-core = { path = "crates/keyplate-core" }

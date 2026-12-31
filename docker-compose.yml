@@ -1,0 +1,18 @@
+services:
+  keyplate-spooler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/dddanydv/keyplate-spooler:latest
+    container_name: keyplate-spooler
+    restart: unless-stopped
+    ports:
+      - "8740:8740"
+    environment:
+      KEYPLATE_SPOOLER_BIND: "0.0.0.0:8740"
+      KEYPLATE_SPOOLER_DATA: "/data"
+      KEYPLATE_SPOOLER_HOT_FOLDER: "/data/hotfolder"
+      KEYPLATE_SPOOLER_MAX_MB: "512"
+      # KEYPLATE_SPOOLER_TOKEN: "cambia-questo-token"
+    volumes:
+      - ./spooler-data:/data

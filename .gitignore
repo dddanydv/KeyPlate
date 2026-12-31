@@ -1,0 +1,31 @@
+/target
+**/*.rs.bk
+*.pdb
+.DS_Store
+tests/fixtures/*.prn
+tests/fixtures/*.pdf
+profiles/icc/*.icc
+profiles/icc/*.icm
+
+# Configurazioni, dati runtime e dump locali
+keyplate.toml
+keyplate-history.toml
+**/keyplate-spooler-data/
+dump.txt
+*_dump.txt
+
+# Binari PDFium scaricati in locale o in CI
+apps/keyplate-ui/src-tauri/pdfium.dll
+apps/keyplate-ui/src-tauri/libpdfium.so
+apps/keyplate-ui/src-tauri/libpdfium.dylib
+_pdfium*/
+dist-artifacts/
+
+# Frontend Tauri / Node
+node_modules/
+dist/
+apps/keyplate-ui/src-tauri/gen/
+
+# Local debug dumps
+dump*.txt
+ci_errors.txt

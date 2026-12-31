@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "targets": ["rpm", "appimage"],
+    "resources": {
+      "libpdfium.so": "libpdfium.so"
+    }
+  }
+}

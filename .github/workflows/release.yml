@@ -1,0 +1,371 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_desktop:
+        description: "Build desktop installers (Windows ARM64/x64, macOS, Linux)"
+        type: boolean
+        default: false
+      build_spooler_linux:
+        description: "Build static Linux x64 musl spooler (Alpine / Proxmox)"
+        type: boolean
+        default: true
+      build_android:
+        description: "Build Android APK (arm64)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Desktop (${{ matrix.label }})
+    if: github.event_name == 'push' || inputs.build_desktop
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-arm64
+            os: windows-11-arm
+            rust_target: aarch64-pc-windows-msvc
+            pdfium_pkg: pdfium-win-arm64.tgz
+            pdfium_src: bin/pdfium.dll
+            pdfium_dst: pdfium.dll
+            spooler_bin: keyplate-spooler.exe
+            spooler_out: keyplate-spooler-windows-arm64.exe
+          - label: windows-x64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            pdfium_pkg: pdfium-win-x64.tgz
+            pdfium_src: bin/pdfium.dll
+            pdfium_dst: pdfium.dll
+            spooler_bin: keyplate-spooler.exe
+            spooler_out: keyplate-spooler-windows-x64.exe
+          - label: macos-arm64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            pdfium_pkg: pdfium-mac-arm64.tgz
+            pdfium_src: lib/libpdfium.dylib
+            pdfium_dst: libpdfium.dylib
+            spooler_bin: keyplate-spooler
+            spooler_out: keyplate-spooler-macos-arm64
+          - label: linux-x64
+            os: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            pdfium_pkg: pdfium-linux-x64.tgz
+            pdfium_src: lib/libpdfium.so
+            pdfium_dst: libpdfium.so
+            spooler_bin: keyplate-spooler
+            spooler_out: keyplate-spooler-linux-x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies (WebKitGTK 4.1)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/keyplate-ui/package-lock.json
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+
+      - name: Download native PDFium (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path _pdfium_tmp | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/${{ matrix.pdfium_pkg }}" -OutFile _pdfium_tmp/pdfium.tgz
+          tar -xzf _pdfium_tmp/pdfium.tgz -C _pdfium_tmp ${{ matrix.pdfium_src }}
+          Copy-Item -Force "_pdfium_tmp/${{ matrix.pdfium_src }}" "apps/keyplate-ui/src-tauri/${{ matrix.pdfium_dst }}"
+          Remove-Item -Recurse -Force _pdfium_tmp
+
+      - name: Download native PDFium (macOS / Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p _pdfium_tmp
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/${{ matrix.pdfium_pkg }}" -o _pdfium_tmp/pdfium.tgz
+          tar -xzf _pdfium_tmp/pdfium.tgz -C _pdfium_tmp "${{ matrix.pdfium_src }}"
+          cp -f "_pdfium_tmp/${{ matrix.pdfium_src }}" "apps/keyplate-ui/src-tauri/${{ matrix.pdfium_dst }}"
+          rm -rf _pdfium_tmp
+
+      - name: Build keyplate-spooler (release)
+        run: cargo build --release -p keyplate-spooler --target ${{ matrix.rust_target }}
+
+      - name: Install frontend dependencies
+        working-directory: apps/keyplate-ui
+        run: npm ci
+
+      - name: Build Keyplate desktop installer
+        working-directory: apps/keyplate-ui
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npm run tauri build -- --target ${{ matrix.rust_target }}
+
+      - name: Collect build artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = "dist-artifacts"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $base = "target/${{ matrix.rust_target }}/release"
+          Copy-Item "$base/${{ matrix.spooler_bin }}" "$out/${{ matrix.spooler_out }}"
+          Get-ChildItem "$base/bundle/nsis/*.exe", "$base/bundle/msi/*.msi" -ErrorAction SilentlyContinue |
+            Copy-Item -Destination $out
+
+      - name: Collect build artifacts (macOS / Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          out="dist-artifacts"
+          mkdir -p "$out"
+          base="target/${{ matrix.rust_target }}/release"
+          cp "$base/${{ matrix.spooler_bin }}" "$out/${{ matrix.spooler_out }}"
+          shopt -s nullglob
+          for f in "$base"/bundle/dmg/*.dmg "$base"/bundle/rpm/*.rpm "$base"/bundle/appimage/*.AppImage; do
+            cp "$f" "$out/"
+          done
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyplate-${{ matrix.label }}
+          path: dist-artifacts/*
+
+  build-spooler-linux:
+    name: Spooler (linux-x64 static musl)
+    if: github.event_name == 'push' || inputs.build_spooler_linux
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install musl-tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+
+      - name: Build static keyplate-spooler (musl)
+        run: cargo build --release -p keyplate-spooler --target x86_64-unknown-linux-musl
+
+      - name: Package musl binary
+        run: |
+          mkdir -p dist-artifacts
+          cp target/x86_64-unknown-linux-musl/release/keyplate-spooler dist-artifacts/keyplate-spooler-linux-x64-musl
+
+      - name: Upload Linux musl spooler artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyplate-spooler-linux-x64-musl
+          path: dist-artifacts/keyplate-spooler-linux-x64-musl
+
+  build-android:
+    name: Android (APK arm64)
+    if: github.event_name == 'push' || inputs.build_android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/keyplate-ui/package-lock.json
+
+      - name: Setup Rust (Android aarch64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+
+      - name: Configure NDK_HOME
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        working-directory: apps/keyplate-ui
+        run: npm ci
+
+      - name: Initialize Tauri Android target
+        working-directory: apps/keyplate-ui
+        run: npx tauri android init --ci
+
+      - name: Generate Android adaptive icons
+        working-directory: apps/keyplate-ui
+        run: |
+          ICON=""
+          for candidate in \
+            "src-tauri/icons/icon.png" \
+            "../../assets/keyplate-icon-mobile.png" \
+            "src-tauri/icons/128x128@2x.png"; do
+            if [ -f "$candidate" ]; then
+              ICON="$candidate"
+              break
+            fi
+          done
+          if [ -n "$ICON" ]; then
+            npx tauri icon "$ICON"
+          else
+            exit 1
+          fi
+
+      - name: Enable LAN permissions and cleartext traffic in AndroidManifest.xml
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          p = Path("apps/keyplate-ui/src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ANDROID_NS)
+          tree = ET.parse(p)
+          root = tree.getroot()
+
+          existing_perms = {
+              el.attrib.get(f"{{{ANDROID_NS}}}name")
+              for el in root.findall("uses-permission")
+          }
+          for perm in (
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.ACCESS_WIFI_STATE",
+              "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+          ):
+              if perm not in existing_perms:
+                  root.insert(0, ET.Element("uses-permission", {f"{{{ANDROID_NS}}}name": perm}))
+
+          app = root.find("application")
+          if app is not None:
+              app.set(f"{{{ANDROID_NS}}}usesCleartextTraffic", "true")
+          tree.write(p, encoding="utf-8", xml_declaration=True)
+          PY
+
+      - name: Patch MainActivity for Edge-to-Edge safe area insets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import textwrap
+
+          base = Path("apps/keyplate-ui/src-tauri/gen/android/app/src/main/java")
+          p = list(base.rglob("MainActivity.kt"))[0]
+          text = p.read_text(encoding="utf-8")
+          m = re.search(r"^\s*package\s+([^\s;]+)", text, re.MULTILINE)
+          pkg = m.group(1) if m else "dev.keyplate.studio"
+
+          code = textwrap.dedent(f"""\
+              package {pkg}
+
+              import android.graphics.Color
+              import android.os.Bundle
+              import android.view.View
+              import androidx.core.view.ViewCompat
+              import androidx.core.view.WindowInsetsCompat
+
+              class MainActivity : TauriActivity() {{
+                override fun onCreate(savedInstanceState: Bundle?) {{
+                  super.onCreate(savedInstanceState)
+                  val contentView = findViewById<View>(android.R.id.content)
+                  contentView.setBackgroundColor(Color.parseColor("#1C1C1E"))
+                  ViewCompat.setOnApplyWindowInsetsListener(contentView) {{ view, insets ->
+                    val bars = insets.getInsets(
+                      WindowInsetsCompat.Type.systemBars() or
+                      WindowInsetsCompat.Type.displayCutout() or
+                      WindowInsetsCompat.Type.ime()
+                    )
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    insets
+                  }}
+                  ViewCompat.requestApplyInsets(contentView)
+                }}
+              }}
+          """)
+          p.write_text(code, encoding="utf-8")
+          PY
+
+      - name: Download native PDFium for Android (arm64-v8a)
+        run: |
+          mkdir -p _pdfium_android apps/keyplate-ui/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-android-arm64.tgz" -o _pdfium_android/pdfium.tgz
+          tar -xzf _pdfium_android/pdfium.tgz -C _pdfium_android lib/libpdfium.so
+          cp _pdfium_android/lib/libpdfium.so apps/keyplate-ui/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
+          rm -rf _pdfium_android
+
+      - name: Build Android APK (aarch64)
+        working-directory: apps/keyplate-ui
+        run: npx tauri android build --apk --debug --target aarch64
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist-artifacts
+          APK=$(find apps/keyplate-ui/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          cp "$APK" dist-artifacts/Keyplate-android-arm64.apk
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyplate-android
+          path: dist-artifacts/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-desktop, build-spooler-linux, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          files: release-files/*

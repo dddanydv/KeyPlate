@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="0" y="0" width="512" height="512" fill="#f9f9f7" />
+  <g transform="translate(256 256) scale(0.84) translate(-256 -256)">
+    <g fill="none" stroke="#152033" stroke-linecap="round">
+      <circle cx="256" cy="256" r="158" stroke-width="13" />
+      <path d="M 366 184 A 130 130 0 0 1 366 328" stroke-width="10" />
+      <line x1="256" y1="54" x2="256" y2="140" stroke-width="13" />
+      <line x1="256" y1="372" x2="256" y2="458" stroke-width="13" />
+      <line x1="54" y1="256" x2="132" y2="256" stroke-width="13" />
+      <line x1="352" y1="256" x2="458" y2="256" stroke-width="13" />
+      <line x1="240" y1="124" x2="272" y2="124" stroke-width="10" />
+      <line x1="240" y1="388" x2="272" y2="388" stroke-width="10" />
+      <line x1="114" y1="240" x2="114" y2="272" stroke-width="10" />
+      <line x1="384" y1="240" x2="384" y2="272" stroke-width="10" />
+    </g>
+    <g style="isolation: isolate">
+      <polygon points="126,150 184,92 184,322 126,380" fill="#9aa3ad" fill-opacity="0.78" style="mix-blend-mode: multiply" />
+      <polygon points="328,108 400,108 134,374 126,374 126,310" fill="#00a8e8" style="mix-blend-mode: multiply" />
+      <polygon points="344,136 416,136 178,374 126,374 126,352" fill="#e6007e" style="mix-blend-mode: multiply" />
+      <polygon points="266,222 418,374 346,374 230,258" fill="#f7dc00" style="mix-blend-mode: multiply" />
+      <polygon points="142,320 198,320 198,364 142,420" fill="#f7dc00" style="mix-blend-mode: multiply" />
+      <g fill="#152033" fill-opacity="0.95" style="mix-blend-mode: multiply">
+        <polygon points="144,180 196,128 196,354 144,374" />
+        <polygon points="218,252 252,252 142,374 96,374" />
+        <polygon points="222,214 406,398 334,398 186,250" />
+      </g>
+    </g>
+  </g>
+</svg>

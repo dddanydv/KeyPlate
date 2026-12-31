@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "xerox/versalink-c7000"
+vendor: "Xerox"
+family: "VersaLink C7000 / C7020 / C7025 / C7030 / C7120"
+models:
+  - "VersaLink C7000"
+  - "VersaLink C7020"
+  - "VersaLink C7025"
+  - "VersaLink C7030"
+  - "VersaLink C7120"
+  - "VersaLink C7130"
+match_patterns:
+  - "versalink c70"
+  - "versalink c71"
+status: "community"
+controller: "Xerox Adobe PostScript 3"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "SRA3"
+  min_gsm: 60
+  max_gsm: 256
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "Stationery"
+    heavyweight: "Cardstock"
+    coated: "CardstockGlossy"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.253"
+  counters: {}
+ppd:
+  notes: "Load the Xerox Linux/macOS PostScript 3 PPD for VersaLink C70xx/C71xx."
+quirks:
+  notes:
+    - "Enable Port 9100 and SNMP v1/v2c read-only in Xerox Embedded Web Server."

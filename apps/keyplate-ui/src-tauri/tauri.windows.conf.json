@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "resources": {
+      "pdfium.dll": "pdfium.dll"
+    },
+    "windows": {
+      "wix": {
+        "language": "it-IT"
+      },
+      "nsis": {
+        "languages": ["Italian"]
+      }
+    }
+  }
+}

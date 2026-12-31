@@ -1,0 +1,18 @@
+[package]
+name = "keyplate-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+keyplate-color.workspace = true
+keyplate-doc.workspace = true
+keyplate-job.workspace = true
+keyplate-net.workspace = true
+keyplate-ppd.workspace = true
+keyplate-scan.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+yaml_serde.workspace = true
+tracing.workspace = true

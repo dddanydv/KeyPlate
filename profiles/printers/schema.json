@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keyplate.dev/schemas/printer-profile-v1.json",
+  "title": "Keyplate Printer Profile",
+  "type": "object",
+  "required": ["schema_version", "id", "vendor", "family", "models", "status", "protocols", "capabilities"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9-]+$" },
+    "vendor": { "type": "string", "minLength": 1 },
+    "family": { "type": "string", "minLength": 1 },
+    "models": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "match_patterns": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "status": { "type": "string", "enum": ["verified", "community", "generic"] },
+    "controller": { "type": "string" },
+    "protocols": {
+      "type": "object",
+      "required": ["raw_port", "languages"],
+      "properties": {
+        "raw_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "languages": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "pdf_direct": { "type": "boolean" },
+        "scanner": { "type": "array", "items": { "type": "string", "enum": ["wsd", "escl"] } }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["color", "duplex", "max_paper_size"],
+      "properties": {
+        "color": { "type": "boolean" },
+        "duplex": { "type": "boolean" },
+        "max_paper_size": { "type": "string" },
+        "min_gsm": { "type": "integer", "minimum": 40 },
+        "max_gsm": { "type": "integer", "maximum": 600 }
+      }
+    },
+    "pjl": { "type": "object" },
+    "snmp": { "type": "object" },
+    "ppd": { "type": "object" },
+    "quirks": { "type": "object" }
+  }
+}

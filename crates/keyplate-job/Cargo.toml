@@ -1,0 +1,9 @@
+[package]
+name = "keyplate-job"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+keyplate-ppd.workspace = true
+thiserror.workspace = true

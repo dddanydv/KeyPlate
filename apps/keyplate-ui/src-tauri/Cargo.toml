@@ -1,0 +1,32 @@
+[package]
+name = "keyplate-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "keyplate_ui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+image.workspace = true
+keyplate-color.workspace = true
+keyplate-core.workspace = true
+keyplate-doc.workspace = true
+keyplate-job.workspace = true
+keyplate-net.workspace = true
+keyplate-ppd.workspace = true
+keyplate-scan.workspace = true
+serde.workspace = true
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-opener = "2"
+tokio.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"

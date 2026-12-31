@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "canon/imagerunner-advance-dx"
+vendor: "Canon"
+family: "imageRUNNER ADVANCE DX C3700 / C3800 / C5800"
+models:
+  - "imageRUNNER ADVANCE DX C3725i"
+  - "imageRUNNER ADVANCE DX C3730i"
+  - "imageRUNNER ADVANCE DX C3826i"
+  - "imageRUNNER ADVANCE DX C3835i"
+  - "imageRUNNER ADVANCE DX C5840i"
+  - "imageRUNNER ADVANCE DX C5860i"
+match_patterns:
+  - "ir-adv"
+  - "imagerunner advance"
+status: "community"
+controller: "Canon PS3"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "UFRII"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "SRA3"
+  min_gsm: 52
+  max_gsm: 300
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "PLAIN"
+    heavy1: "HEAVY1"
+    heavy2: "HEAVY2"
+    heavy3: "HEAVY3"
+    coated: "COATED"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.1602"
+  counters: {}
+ppd:
+  notes: "Requires the Canon PS Printer Kit enabled on the engine. Load the matching Canon PS PPD."
+quirks:
+  notes:
+    - "Models without the PostScript3 option only accept UFRII and are not supported via PPD."

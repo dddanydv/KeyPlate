@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  frontend:
+    name: Frontend (Locales, Catalog & Vite Build)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/keyplate-ui/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/keyplate-ui
+        run: npm ci
+
+      - name: Validate translation locales (YAML)
+        working-directory: apps/keyplate-ui
+        run: npm run check:locales
+
+      - name: Validate printer hardware catalog (YAML)
+        working-directory: apps/keyplate-ui
+        run: npm run check:printers
+
+      - name: Build frontend
+        working-directory: apps/keyplate-ui
+        run: npm run build
+
+  rust:
+    name: Rust (Clippy & Workspace Tests)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies (WebKitGTK 4.1)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            pkg-config
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/keyplate-ui/package-lock.json
+
+      - name: Build frontend for tauri::generate_context!
+        working-directory: apps/keyplate-ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Create placeholder libpdfium.so for Tauri build script check
+        run: touch apps/keyplate-ui/src-tauri/libpdfium.so
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+
+      - name: Run Clippy across workspace
+        run: cargo clippy --workspace --all-targets
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+  security-licenses:
+    name: Security & Licenses (cargo-deny)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check advisories and licenses
+        uses: EmbarkStudios/cargo-deny-action@v2

@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "generic/postscript-ppd"
+vendor: "Generic"
+family: "PostScript Level 3 / Standard PPD"
+models:
+  - "Generic PostScript 3 Network Printer"
+match_patterns: []
+status: "generic"
+controller: "Standard PostScript 3"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF"]
+  pdf_direct: false
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "A3"
+  min_gsm: 60
+  max_gsm: 250
+pjl:
+  color_matching: {}
+  media_types: {}
+  extra_init: []
+snmp:
+  counters: {}
+ppd:
+  notes: "Works with any PostScript Level 3 network printer using its manufacturer .ppd file and RFC 3805 Printer-MIB SNMP."
+quirks:
+  notes:
+    - "Fallback profile when no vendor-specific YAML matches."

@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "ricoh/im-c-series"
+vendor: "Ricoh"
+family: "IM C2000 / C2500 / C3000 / C3500 / C4500 / C6000"
+models:
+  - "IM C2000"
+  - "IM C2500"
+  - "IM C3000"
+  - "IM C3500"
+  - "IM C4500"
+  - "IM C6000"
+match_patterns:
+  - "ricoh im c"
+  - "im c2000"
+  - "im c2500"
+  - "im c3000"
+  - "im c3500"
+  - "im c4500"
+  - "im c6000"
+status: "community"
+controller: "GW+ PostScript3"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "SRA3"
+  min_gsm: 52
+  max_gsm: 300
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "Plain"
+    thick1: "Thick1"
+    thick2: "Thick2"
+    thick3: "Thick3"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.367"
+  counters: {}
+ppd:
+  notes: "Requires the PostScript3 Unit installed. Use the Ricoh PS3 PPD from OpenPrinting or Ricoh Support."
+quirks:
+  notes:
+    - "Standard Printer-MIB (RFC 3805) provides toner, trays, alerts and total page counter."

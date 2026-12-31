@@ -1,0 +1,20 @@
+[package]
+name = "keyplate-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+keyplate-job.workspace = true
+keyplate-color.workspace = true
+keyplate-core.workspace = true
+keyplate-doc.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+keyplate-net.workspace = true
+keyplate-ppd.workspace = true
+keyplate-scan.workspace = true
+serde_json = "1.0.157"
+tokio.workspace = true
