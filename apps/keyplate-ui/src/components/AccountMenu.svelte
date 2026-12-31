@@ -5,6 +5,10 @@
     setLocalePreference,
     t,
   } from "../lib/i18n.svelte";
+  import {
+    getExperienceLevel,
+    setExperienceLevel,
+  } from "../lib/experienceProfile.svelte";
   import type { SpoolAuthMeDto, SpoolerConfigDto, SpoolRole } from "../lib/spoolerApi";
 
   export type AccountModalTab = "profile" | "users" | "accounting" | "errors";
@@ -70,7 +74,7 @@
       case "operator": return t("account.role_operator");
       case "submitter": return t("account.role_submitter");
       case "viewer": return t("account.role_viewer");
-      default: return isSpooler ? t("mode.spooler") : t("mode.standalone");
+      default: return isSpooler ? t("mode.spooler_offline") : t("mode.standalone");
     }
   }
 
@@ -267,6 +271,26 @@
             <span>{t("account.open_wizard")}</span>
           </span>
         </button>
+      </div>
+
+      <div class="acct-lang-bar">
+        <span class="acct-lang-label">{t("experience.menu_label")}</span>
+        <div class="acct-lang-pills">
+          <button
+            type="button"
+            class={["lang-pill", { active: getExperienceLevel() === "basic" }]}
+            onclick={() => setExperienceLevel("basic", true)}
+          >
+            {t("experience.basic_short")}
+          </button>
+          <button
+            type="button"
+            class={["lang-pill", { active: getExperienceLevel() === "expert" }]}
+            onclick={() => setExperienceLevel("expert", true)}
+          >
+            {t("experience.expert_short")}
+          </button>
+        </div>
       </div>
 
       <div class="acct-lang-bar">

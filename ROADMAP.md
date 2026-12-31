@@ -20,9 +20,13 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
 - [x] **Step 1 — Mobile Ergonomics & Swipe Drawer**
   - [x] Native-feeling left-to-right swipe gesture to open/close the navigation drawer with live finger tracking
   - [x] Mobile safe-area insets (`100dvh`, notch/gesture bar padding), comfortable touch targets, and scroll locking
-- [ ] **Step 2 — Personalized Setup Wizard & Experience Profiles (Basic vs Expert)**
-  - [ ] Guided first-run setup (language, Standalone vs LAN Spooler, first printer discovery)
-  - [ ] Global **Basic** (office/quick print: hides CMYK plates, TAC, VDP, advanced imposition, raw settings) vs **Expert** (full prepress studio) UI profile, switchable anytime and mappable to RBAC roles
+- [x] **Step 2 — Personalized Setup Wizard & Experience Profiles (Basic vs Expert)**
+  - [x] Guided first-run setup (language, experience profile, Standalone vs LAN Spooler, 1-click LAN printer discovery)
+  - [x] Global **Basic** (office/quick print: hides CMYK plates, TAC, VDP, advanced imposition, raw settings) vs **Expert** (full prepress studio) UI profile, switchable anytime and mappable to RBAC roles
+- [x] **Step 2b — Studio Precision UI, Liquid Toner Vials & Maintenance Overhaul**
+  - [x] High-contrast neutral studio surfaces with 2px CMYK registration hairline and cohesive sidebar navigation icons
+  - [x] Zero-flicker GPU-accelerated liquid-glass toner vials and aligned paper tray stack on Dashboard
+  - [x] Precision Maintenance console with radial wear gauges, calibrated rulers, and interactive Service Priority bar
 - [ ] **Step 3 — Android Native Integration & Sharing**
   - [ ] Explicit runtime permission requests for LAN access and notifications
   - [ ] Native Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` intent filters ("Share with Keyplate" for PDFs and images)

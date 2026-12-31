@@ -66,9 +66,13 @@
     (telemetry?.supplies ?? []).filter((s) => s.supply_type === "Toner")
   );
   const trays = $derived(telemetry?.input_trays ?? []);
-  const localizedAlerts = $derived((telemetry?.alerts ?? []).map(translateAlert));
   const isSleeping = $derived(
     (telemetry?.alerts ?? []).some((a) => a.description.toLowerCase().includes("sleep"))
+  );
+  const localizedAlerts = $derived(
+    (telemetry?.alerts ?? [])
+      .filter((a) => !a.description.toLowerCase().includes("sleep"))
+      .map(translateAlert)
   );
 
   // Stato modalità: Spooler LAN vs Standalone locale
@@ -534,22 +538,18 @@
 
       <div class="dock-vdiv" aria-hidden="true"></div>
 
-      <div class="dock-trays" style:--tray-cols={Math.max(1, Math.min(trays.length, 4))}>
+      <div class="dock-trays">
         {#each trays as tray (tray.index)}
-          <div class={["tray-cell", { empty: trayFillPercent(tray) === 0 }]}>
-            <div class="tray-cell-head">
-              <strong>{translateTrayName(tray.name)}</strong>
-              <span class="mono">{tray.paper_size_guess ?? t("dashboard.custom_paper")}</span>
+          <div class={["tray-row", { empty: trayFillPercent(tray) === 0 }]}>
+            <strong class="tray-r-name">{translateTrayName(tray.name)}</strong>
+            <span class="tray-r-size mono">{tray.paper_size_guess ?? t("dashboard.custom_paper")}</span>
+            <div class="tray-track">
+              <div
+                class={["tray-fill", { low: trayFillPercent(tray) <= 15 }]}
+                style:width={`${trayFillPercent(tray)}%`}
+              ></div>
             </div>
-            <div class="tray-cell-meter">
-              <div class="tray-track">
-                <div
-                  class={["tray-fill", { low: trayFillPercent(tray) <= 15 }]}
-                  style:width={`${trayFillPercent(tray)}%`}
-                ></div>
-              </div>
-              <span class="mono">{translateTrayStatus(tray.status_label)}</span>
-            </div>
+            <span class="tray-r-val mono">{translateTrayStatus(tray.status_label)}</span>
           </div>
         {/each}
       </div>
@@ -571,13 +571,20 @@
       <div class="jc-toolbar-left">
         <span class="jc-title">{t("dashboard.job_center")}</span>
         {#if !isSpoolerMode}
-          <span class="mode-pill standalone">{t("mode.standalone")}</span>
+          <span class="spool-meta">{t("mode.standalone")}</span>
         {:else if health}
-          <span class="mode-pill spooler-ok">
-            <i></i>{t("mode.spooler")} · <span class="mono">{spoolerCfg?.url.replace(/^https?:\/\//, "")}</span>{#if sseLive} · <span class="mono">{t("loader.live_badge")}</span>{/if}
+          <span class="spool-meta ok">
+            <i></i>
+            <span class="mono">{spoolerCfg?.url.replace(/^https?:\/\//, "")}</span>
+            {#if sseLive}
+              <span class="spool-live mono">{t("loader.live_badge")}</span>
+            {/if}
           </span>
         {:else}
-          <span class="mode-pill spooler-err"><i></i>{t("mode.spooler_offline")}</span>
+          <span class="spool-meta err">
+            <i></i>
+            <span>{t("mode.spooler_offline")}</span>
+          </span>
         {/if}
       </div>
 
@@ -953,7 +960,8 @@
   .dock-shell {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
     flex-shrink: 0;
   }
@@ -963,7 +971,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 12px;
+    padding: 9px 14px;
     background: var(--surface-alt);
     border-bottom: 1px solid var(--border);
   }
@@ -979,13 +987,13 @@
 
   .dock-select {
     border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    padding: 4px 8px;
+    border-radius: 7px;
+    padding: 5px 10px;
     font-size: 0.81rem;
     font-weight: 600;
     background: var(--surface);
     color: var(--text);
-    max-width: 310px;
+    max-width: 360px;
     min-width: 0;
   }
 
@@ -1032,10 +1040,10 @@
 
   .dock-telemetry {
     display: grid;
-    grid-template-columns: auto 1px minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: minmax(0, 1.55fr) 1px minmax(260px, 1fr);
+    gap: 14px;
     align-items: center;
-    padding: 9px 12px;
+    padding: 12px 14px;
   }
 
   .dock-vdiv {
@@ -1046,63 +1054,63 @@
 
   .dock-toners {
     display: grid;
-    grid-template-columns: repeat(4, minmax(92px, auto));
-    gap: 7px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 9px;
   }
 
   .dock-trays {
-    display: grid;
-    grid-template-columns: repeat(var(--tray-cols, 3), minmax(0, 1fr));
-    gap: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     min-width: 0;
   }
 
-  .tray-cell {
+  .tray-row {
+    display: grid;
+    grid-template-columns: minmax(98px, 1.15fr) 36px minmax(54px, 1fr) 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
     border: 1px solid var(--border);
     border-radius: 7px;
     background: var(--surface-alt);
-    padding: 7px 9px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
+    font-size: 0.74rem;
     min-width: 0;
   }
 
-  .tray-cell.empty {
-    opacity: 0.68;
+  .tray-row.empty {
+    opacity: 0.62;
   }
 
-  .tray-cell-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    font-size: 0.74rem;
+  .tray-r-name {
+    font-weight: 600;
+    color: var(--text);
     white-space: nowrap;
-  }
-
-  .tray-cell-head strong {
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .tray-cell-head span {
-    font-size: 0.69rem;
+  .tray-r-size {
+    font-size: 0.68rem;
     color: var(--muted);
-    flex-shrink: 0;
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 4px;
   }
 
-  .tray-cell-meter {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 0.7rem;
-    color: var(--muted);
-  }
-
-  .tray-cell-meter .tray-track {
-    flex: 1;
+  .tray-row .tray-track {
     height: 5px;
+    background: #e2e4ea;
+  }
+
+  .tray-r-val {
+    font-size: 0.71rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-align: right;
+    white-space: nowrap;
   }
 
   .dock-alerts {
@@ -1148,10 +1156,42 @@
     min-height: 360px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
     display: flex;
     flex-direction: column;
+  }
+
+  .spool-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.74rem;
+    color: var(--muted);
+    padding-left: 10px;
+    border-left: 1px solid var(--border-strong);
+  }
+  .spool-meta i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #9ca3af;
+    flex-shrink: 0;
+  }
+  .spool-meta.ok i { background: #16a34a; }
+  .spool-meta.err { color: #991b1b; }
+  .spool-meta.err i { background: #dc2626; }
+
+  .spool-live {
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #15803d;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #d1e7d8;
+    background: #f4fbf6;
   }
 
   .jc-toolbar {

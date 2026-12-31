@@ -3,8 +3,9 @@
   import { reportError } from "../lib/errorCenter.svelte";
   import { t } from "../lib/i18n.svelte";
   import { getDefaultPaperForStandard, PAPER_SIZE_SPECS } from "../lib/paperStandards.svelte";
+  import { isBasic } from "../lib/experienceProfile.svelte";
   import { getDefaultTacWarnPct } from "../lib/prepressPrefs.svelte";
-  import type { PrinterProfile } from "../lib/types";
+  import type { PrinterProfile, PrintSubView } from "../lib/types";
   import {
     DEFAULT_ACCESSORIES,
     type AccessoryKey,
@@ -62,6 +63,7 @@
   let {
     printer,
     incomingFile = null,
+    activeSubView = $bindable<PrintSubView>("simple"),
   }: {
     printer: PrinterProfile | null;
     incomingFile?: {
@@ -70,12 +72,14 @@
       spoolJobId?: string | null;
       spoolJobName?: string | null;
     } | null;
+    activeSubView?: PrintSubView;
   } = $props();
 
   let lastIncomingSeq = 0;
   let spoolerEnabled = $state(false);
   let activeSpoolJobId = $state<string | null>(null);
   let activeSpoolJobName = $state<string | null>(null);
+  const basicMode = $derived(isBasic());
 
   function makeDefaultForm(defaultIcc: string | null): PrintFormState {
     return {
@@ -196,6 +200,16 @@
   let execResult = $state<ExecutePrintResponse | null>(null);
   let execError = $state<string | null>(null);
   let moreMenuOpen = $state(false);
+  let moreAlignLeft = $state(false);
+  let moreBtnEl = $state<HTMLButtonElement | null>(null);
+
+  function toggleMoreMenu() {
+    if (!moreMenuOpen && moreBtnEl && typeof window !== "undefined") {
+      const r = moreBtnEl.getBoundingClientRect();
+      moreAlignLeft = r.left < window.innerWidth * 0.5;
+    }
+    moreMenuOpen = !moreMenuOpen;
+  }
 
   let proofReqCounter = 0;
 
@@ -258,8 +272,31 @@
     const media = resolvePpdChoiceLabel("mediatype");
     const supportParts = [paperLabel];
     if (tray && tray.toLowerCase() !== "auto") supportParts.push(tray);
-    if (media) supportParts.push(media);
+    if (!basicMode && media) supportParts.push(media);
     pills.push({ text: supportParts.join(" · "), tone: "neutral" });
+
+    if (basicMode) {
+      if (effectiveGrayscale) {
+        pills.push({ text: t("print.ticket_mono"), tone: "warn" });
+      }
+      const ppdDup = resolvePpdChoiceLabel("duplex");
+      const isDuplex =
+        (isPdfDirect && form.pdf_duplex !== "off") ||
+        (!!ppdDup &&
+          !ppdDup.toLowerCase().includes("1 lato") &&
+          !ppdDup.toLowerCase().includes("single") &&
+          !ppdDup.toLowerCase().includes("off"));
+      const copies = Math.max(1, Number(form.copies) || 1);
+      const copiesText =
+        copies === 1
+          ? t("print.ticket_copy_one", { count: copies })
+          : t("print.ticket_copy_many", { count: copies });
+      pills.push({
+        text: `${isDuplex ? t("print.ticket_duplex") : t("print.ticket_simplex")} · ${copiesText}`,
+        tone: "neutral",
+      });
+      return pills;
+    }
 
     // 2. Motore & Colore
     if (isPdfDirect) {
@@ -394,6 +431,12 @@
       viewMode = "softproof";
     }
     prevGrayscale = effectiveGrayscale;
+  });
+
+  $effect(() => {
+    if (basicMode && (viewMode === "tac_alert" || viewMode.startsWith("plate_"))) {
+      viewMode = fileInfo?.kind === "pdf" && form.pdf_mode === "direct" ? "original" : "softproof";
+    }
   });
 
   const expectedAssistantSetup = $derived(
@@ -1237,6 +1280,8 @@ async function handlePrintCalibrationSheet() {
 <section class="page wide">
   <div class="print-layout">
     <PrintControls
+      {basicMode}
+      bind:activeSubView
       printerName={printer?.name ?? "Konica Minolta bizhub C224e"}
       {fileInfo}
       bind:form
@@ -1274,6 +1319,7 @@ async function handlePrintCalibrationSheet() {
     />
 
     <SoftProofStudio
+      {basicMode}
       {fileInfo}
       {proof}
       loading={proofLoading}
@@ -1344,15 +1390,17 @@ async function handlePrintCalibrationSheet() {
     </div>
 
     <div class="action-cta">
+      {#if !basicMode}
       <div class="more-wrap">
         <button
+          bind:this={moreBtnEl}
           type="button"
           class="btn secondary more-btn"
           disabled={!canRun}
           aria-label={t("print.more_actions_aria")}
           aria-expanded={moreMenuOpen}
           title={t("print.more_actions_aria")}
-          onclick={() => (moreMenuOpen = !moreMenuOpen)}
+          onclick={toggleMoreMenu}
         >
           ⋯
         </button>
@@ -1363,7 +1411,7 @@ async function handlePrintCalibrationSheet() {
             role="presentation"
             onclick={() => (moreMenuOpen = false)}
           ></div>
-          <div class="more-menu" role="menu">
+          <div class={["more-menu", { "align-left": moreAlignLeft }]} role="menu">
             {#if spoolerEnabled}
               <button
                 type="button"
@@ -1400,15 +1448,19 @@ async function handlePrintCalibrationSheet() {
         {/if}
       </div>
 
+      {/if}
+
       {#if spoolerEnabled}
-        <button
-          type="button"
-          class="btn secondary"
-          disabled={!canRun}
-          onclick={() => runJob("spool_hold")}
-        >
-          {execBusy ? t("print.processing_btn") : t("print.process_hold_btn")}
-        </button>
+        {#if !basicMode}
+          <button
+            type="button"
+            class="btn secondary"
+            disabled={!canRun}
+            onclick={() => runJob("spool_hold")}
+          >
+            {execBusy ? t("print.processing_btn") : t("print.process_hold_btn")}
+          </button>
+        {/if}
         <button
           type="button"
           class="btn primary"
@@ -1443,3 +1495,25 @@ async function handlePrintCalibrationSheet() {
     onDeleteCustomPaper={handleDeleteCustomPaper}
   />
 </section>
+
+<style>
+  .more-wrap {
+    position: relative;
+  }
+
+  .more-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    top: auto;
+    right: 0;
+    left: auto;
+    min-width: 224px;
+    max-width: calc(100vw - 28px);
+    z-index: 120;
+  }
+
+  .more-menu.align-left {
+    left: 0;
+    right: auto;
+  }
+</style>

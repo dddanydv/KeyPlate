@@ -18,6 +18,7 @@
     PrintFormState,
     PrintPresetDto,
   } from "../lib/printTypes";
+  import type { PrintSubView } from "../lib/types";
   import PaperAssistant, { type PaperAssistantSelection } from "./PaperAssistant.svelte";
   import PpdHardwareCard from "./PpdHardwareCard.svelte";
 
@@ -27,6 +28,8 @@
   const MODE_STORAGE_KEY = "keyplate_print_mode_v1";
 
   let {
+    basicMode = false,
+    activeSubView = $bindable<PrintSubView>("simple"),
     printerName,
     fileInfo,
     form = $bindable(),
@@ -62,6 +65,8 @@
     onChangePdfMode,
     onReset,
   }: {
+    basicMode?: boolean;
+    activeSubView?: PrintSubView;
     printerName: string;
     fileInfo: PrintFileInfo | null;
     form: PrintFormState;
@@ -110,6 +115,7 @@
   }
 
   let mode = $state<WorkspaceMode>(loadInitialMode());
+  const effectiveMode = $derived<WorkspaceMode>(basicMode ? "simple" : mode);
   let prepressTab = $state<PrepressTab>("sheet");
 
   let savingPreset = $state(false);
@@ -125,6 +131,8 @@
 
   function setMode(next: WorkspaceMode) {
     mode = next;
+    const synced: PrintSubView = next === "simple" ? "simple" : prepressTab;
+    if (activeSubView !== synced) activeSubView = synced;
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem(MODE_STORAGE_KEY, next);
@@ -134,10 +142,27 @@
     }
   }
 
-  function jumpToPrepress(tab: PrepressTab) {
-    setMode("prepress");
+  function setPrepressTab(tab: PrepressTab) {
     prepressTab = tab;
+    if (mode === "prepress" && activeSubView !== tab) {
+      activeSubView = tab;
+    }
   }
+
+  function jumpToPrepress(tab: PrepressTab) {
+    prepressTab = tab;
+    setMode("prepress");
+  }
+
+  $effect(() => {
+    if (basicMode) return;
+    if (activeSubView === "simple") {
+      if (mode !== "simple") setMode("simple");
+    } else {
+      if (prepressTab !== activeSubView) prepressTab = activeSubView;
+      if (mode !== "prepress") setMode("prepress");
+    }
+  });
 
   const paperStd = $derived(getPaperStandard());
   const groupedPapers = $derived(getGroupedPaperSpecs(paperStd));
@@ -398,29 +423,33 @@
 <div class="inspector-shell">
   <!-- Barra superiore: selettore Semplice / Prepress -->
   <div class="inspector-topbar">
-    <div class="mode-switch" role="tablist" aria-label={t("print_ctrl.mode_aria")}>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === "simple"}
-        class={["mode-tab", { active: mode === "simple" }]}
-        onclick={() => setMode("simple")}
-      >
-        {t("print_ctrl.mode_simple")}
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === "prepress"}
-        class={["mode-tab", { active: mode === "prepress" }]}
-        onclick={() => setMode("prepress")}
-      >
-        {t("print_ctrl.mode_prepress")}
-        {#if mode === "simple" && hiddenPrepressItems.length > 0}
-          <span class="tab-dot" aria-hidden="true"></span>
-        {/if}
-      </button>
-    </div>
+    {#if basicMode}
+      <span class="sec-label">{t("print_ctrl.basic_panel_title")}</span>
+    {:else}
+      <div class="mode-switch" role="tablist" aria-label={t("print_ctrl.mode_aria")}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "simple"}
+          class={["mode-tab", { active: mode === "simple" }]}
+          onclick={() => setMode("simple")}
+        >
+          {t("print_ctrl.mode_simple")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "prepress"}
+          class={["mode-tab", { active: mode === "prepress" }]}
+          onclick={() => setMode("prepress")}
+        >
+          {t("print_ctrl.mode_prepress")}
+          {#if mode === "simple" && hiddenPrepressItems.length > 0}
+            <span class="tab-dot" aria-hidden="true"></span>
+          {/if}
+        </button>
+      </div>
+    {/if}
 
     <button type="button" class="link-btn" onclick={onReset}>{t("print_ctrl.reset_btn")}</button>
   </div>
@@ -447,67 +476,71 @@
       </button>
     </div>
 
-    <div class="preset-bar">
-      <select
-        class="preset-select"
-        aria-label={t("print_ctrl.preset_aria")}
-        value={selectedPresetId}
-        onchange={(e) => {
-          presetFlash = null;
-          onSelectPreset(e.currentTarget.value);
-        }}
-      >
-        <option value="">{t("print_ctrl.preset_placeholder", { count: presets.length })}</option>
-        {#each presets as pr}
-          <option value={pr.id}>{pr.label}</option>
-        {/each}
-      </select>
-
-      {#if selectedPresetId}
-        <button
-          type="button"
-          class="btn secondary sm"
-          disabled={presetBusy}
-          title={t("print_ctrl.preset_update_title")}
-          onclick={triggerUpdateSelectedPreset}
-        >
-          {t("print_ctrl.preset_update_btn")}
-        </button>
-      {/if}
-
-      <button
-        type="button"
-        class="btn secondary sm"
-        disabled={presetBusy}
-        onclick={() => {
-          presetFlash = null;
-          savingPreset = !savingPreset;
-          if (savingPreset && selectedPresetId) {
-            const cur = presets.find((p) => p.id === selectedPresetId);
-            newPresetName = cur ? `${cur.label} (${t("print_ctrl.preset_copy_suffix")})` : "";
-          }
-        }}
-      >
-        {savingPreset ? t("common.cancel") : t("print_ctrl.preset_save_new_btn")}
-      </button>
-
-      {#if selectedPresetId}
-        <button
-          type="button"
-          class="btn danger-ghost sm"
-          disabled={presetBusy}
-          title={t("common.delete")}
-          onclick={() => {
+    {#if !basicMode || presets.length > 0}
+      <div class="preset-bar">
+        <select
+          class="preset-select"
+          aria-label={t("print_ctrl.preset_aria")}
+          value={selectedPresetId}
+          onchange={(e) => {
             presetFlash = null;
-            onDeletePreset(selectedPresetId);
+            onSelectPreset(e.currentTarget.value);
           }}
         >
-          {t("common.delete")}
-        </button>
-      {/if}
-    </div>
+          <option value="">{t("print_ctrl.preset_placeholder", { count: presets.length })}</option>
+          {#each presets as pr}
+            <option value={pr.id}>{pr.label}</option>
+          {/each}
+        </select>
 
-    {#if savingPreset}
+        {#if !basicMode}
+          {#if selectedPresetId}
+            <button
+              type="button"
+              class="btn secondary sm"
+              disabled={presetBusy}
+              title={t("print_ctrl.preset_update_title")}
+              onclick={triggerUpdateSelectedPreset}
+            >
+              {t("print_ctrl.preset_update_btn")}
+            </button>
+          {/if}
+
+          <button
+            type="button"
+            class="btn secondary sm"
+            disabled={presetBusy}
+            onclick={() => {
+              presetFlash = null;
+              savingPreset = !savingPreset;
+              if (savingPreset && selectedPresetId) {
+                const cur = presets.find((p) => p.id === selectedPresetId);
+                newPresetName = cur ? `${cur.label} (${t("print_ctrl.preset_copy_suffix")})` : "";
+              }
+            }}
+          >
+            {savingPreset ? t("common.cancel") : t("print_ctrl.preset_save_new_btn")}
+          </button>
+
+          {#if selectedPresetId}
+            <button
+              type="button"
+              class="btn danger-ghost sm"
+              disabled={presetBusy}
+              title={t("common.delete")}
+              onclick={() => {
+                presetFlash = null;
+                onDeletePreset(selectedPresetId);
+              }}
+            >
+              {t("common.delete")}
+            </button>
+          {/if}
+        {/if}
+      </div>
+    {/if}
+
+    {#if !basicMode && savingPreset}
       <div class="preset-save-row">
         <input
           type="text"
@@ -539,12 +572,13 @@
   <!-- ====================================================================== -->
   <!-- MODALITÀ SEMPLICE                                                       -->
   <!-- ====================================================================== -->
-  {#if mode === "simple"}
+  {#if effectiveMode === "simple"}
     <div class="inspector-body">
       <div class="inspector-section flat-embed">
         <PaperAssistant
           enabled={assistantEnabled}
           compact={true}
+          basicMode={basicMode}
           familyId={assistantSel.familyId}
           weightGsm={assistantSel.weightGsm}
           duplex={assistantSel.duplex}
@@ -566,7 +600,7 @@
       <div class="inspector-section">
         <div class="sec-label">{t("print_ctrl.sheet_output")}</div>
 
-        {#if fileInfo?.kind === "pdf"}
+        {#if !basicMode && fileInfo?.kind === "pdf"}
           <div class="pdf-inline-switch">
             <div class="field-head">
               <span>{t("print_ctrl.pdf_engine")}</span>
@@ -609,7 +643,7 @@
                   <option value={spec.key}>{formatPaperOptionLabel(spec, paperStd)}</option>
                 {/each}
               </optgroup>
-              {#if !isPdfDirect}
+              {#if !isPdfDirect && !basicMode}
                 <option value="custom">{t("paper_std.custom_mm")}</option>
               {/if}
             </select>
@@ -696,7 +730,7 @@
         {/if}
       </div>
 
-      {#if hiddenPrepressItems.length > 0}
+      {#if !basicMode && hiddenPrepressItems.length > 0}
         <div class="inspector-section prepress-notice">
           <div class="notice-inline">
             <span class="notice-label">{t("print_ctrl.active_in_prepress")}</span>
@@ -725,7 +759,7 @@
         role="tab"
         aria-selected={prepressTab === "sheet"}
         class={["itab", { active: prepressTab === "sheet" }]}
-        onclick={() => (prepressTab = "sheet")}
+        onclick={() => setPrepressTab("sheet")}
       >
         {t("print_ctrl.tab_sheet")}
       </button>
@@ -734,7 +768,7 @@
         role="tab"
         aria-selected={prepressTab === "impose"}
         class={["itab", { active: prepressTab === "impose" }]}
-        onclick={() => (prepressTab = "impose")}
+        onclick={() => setPrepressTab("impose")}
       >
         {t("print_ctrl.tab_impose")}
         {#if hasImposeActive}
@@ -746,7 +780,7 @@
         role="tab"
         aria-selected={prepressTab === "color"}
         class={["itab", { active: prepressTab === "color" }]}
-        onclick={() => (prepressTab = "color")}
+        onclick={() => setPrepressTab("color")}
       >
         {t("print_ctrl.tab_color")}
         {#if hasColorActive}
@@ -758,7 +792,7 @@
         role="tab"
         aria-selected={prepressTab === "hardware"}
         class={["itab", { active: prepressTab === "hardware" }]}
-        onclick={() => (prepressTab = "hardware")}
+        onclick={() => setPrepressTab("hardware")}
       >
         {t("print_ctrl.tab_hardware")}
         {#if conflicts.length > 0}
@@ -850,13 +884,18 @@
             <label class="field">
               <span>{t("print_ctrl.paper_size")}</span>
               <select bind:value={form.paper}>
-                <option value="a4">A4 (210 × 297 mm)</option>
-                <option value="a3">A3 (297 × 420 mm)</option>
-                <option value="sra3">SRA3 (320 × 450 mm)</option>
-                <option value="a5">A5 (148 × 210 mm)</option>
-                <option value="letter">Letter</option>
+                <optgroup label={paperStd === "ansi" ? t("paper_std.group_ansi") : t("paper_std.group_iso")}>
+                  {#each groupedPapers.primary as spec (spec.key)}
+                    <option value={spec.key}>{formatPaperOptionLabel(spec, paperStd)}</option>
+                  {/each}
+                </optgroup>
+                <optgroup label={paperStd === "ansi" ? t("paper_std.group_iso") : t("paper_std.group_ansi")}>
+                  {#each groupedPapers.secondary as spec (spec.key)}
+                    <option value={spec.key}>{formatPaperOptionLabel(spec, paperStd)}</option>
+                  {/each}
+                </optgroup>
                 {#if !isPdfDirect}
-                  <option value="custom">Personalizzato (mm)</option>
+                  <option value="custom">{t("paper_std.custom_mm")}</option>
                 {/if}
               </select>
             </label>

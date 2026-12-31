@@ -1,13 +1,17 @@
 <script lang="ts">
   import { t } from "../lib/i18n.svelte";
-  import type { SupplyInfo } from "../lib/types";
+  import type { MaintFilter, SupplyInfo } from "../lib/types";
   import MaintenanceUnitCard from "./MaintenanceUnitCard.svelte";
 
-  type GroupFilter = "all" | "drums" | "developers" | "mechanical";
+  export type { MaintFilter };
 
-  let { supplies }: { supplies: SupplyInfo[] } = $props();
-
-  let filter = $state<GroupFilter>("all");
+  let {
+    supplies,
+    filter = $bindable<MaintFilter>("all"),
+  }: {
+    supplies: SupplyInfo[];
+    filter?: MaintFilter;
+  } = $props();
 
   const nonToner = $derived(supplies.filter((s) => s.supply_type !== "Toner"));
 
@@ -94,7 +98,7 @@
             <span class="group-kicker">{t("maintenance_grid.drums_kicker")}</span>
             <span class="group-hint">{t("maintenance_grid.drums_hint")}</span>
           </div>
-          <div class="units-grid cols-4">
+          <div class="bench-grid">
             {#each drums as supply (supply.index)}
               <MaintenanceUnitCard {supply} />
             {/each}
@@ -108,7 +112,7 @@
             <span class="group-kicker">{t("maintenance_grid.developers_kicker")}</span>
             <span class="group-hint">{t("maintenance_grid.developers_hint")}</span>
           </div>
-          <div class="units-grid cols-4">
+          <div class="bench-grid">
             {#each developers as supply (supply.index)}
               <MaintenanceUnitCard {supply} />
             {/each}
@@ -122,7 +126,7 @@
             <span class="group-kicker">{t("maintenance_grid.mechanical_kicker")}</span>
             <span class="group-hint">{t("maintenance_grid.mechanical_hint")}</span>
           </div>
-          <div class="units-grid cols-3">
+          <div class="bench-grid">
             {#each mechanical as supply (supply.index)}
               <MaintenanceUnitCard {supply} />
             {/each}
@@ -138,7 +142,8 @@
     flex: 1;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -150,17 +155,17 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    padding: 0 14px;
-    min-height: 41px;
+    padding: 0 16px;
+    min-height: 43px;
     background: var(--surface-alt);
     border-bottom: 1px solid var(--border);
   }
 
   .units-title {
-    font-size: 0.82rem;
+    font-size: 0.84rem;
     font-weight: 700;
     color: var(--text);
-    padding: 9px 0;
+    padding: 10px 0;
   }
 
   .units-tabs {
@@ -176,9 +181,9 @@
     border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: 0.76rem;
     font-weight: 600;
-    padding: 10px 9px;
+    padding: 11px 10px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -210,11 +215,11 @@
   }
 
   .group-band {
-    padding: 12px 14px 14px;
+    padding: 14px 16px 16px;
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 11px;
   }
 
   .group-band:last-child {
@@ -232,7 +237,7 @@
     font-size: 0.67rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.07em;
     color: var(--muted);
   }
 
@@ -241,31 +246,14 @@
     color: var(--muted);
   }
 
-  .units-grid {
+  .bench-grid {
     display: grid;
-    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
-  .units-grid.cols-4 {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .units-grid.cols-3 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  @media (max-width: 1100px) {
-    .units-grid.cols-4 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .units-grid.cols-3 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 600px) {
-    .units-grid.cols-4,
-    .units-grid.cols-3 {
+  @media (max-width: 780px) {
+    .bench-grid {
       grid-template-columns: 1fr;
     }
   }

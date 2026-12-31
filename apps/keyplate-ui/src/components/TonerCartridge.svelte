@@ -6,26 +6,58 @@
 
   const channel = $derived.by(() => {
     const raw = (supply.color ?? supply.name).toLowerCase();
-    if (raw.includes("cyan")) {
-      return { code: "C", name: t("toner.cyan"), main: "#0891b2", deep: "#0e7490", light: "#67e8f9" };
+    if (raw.includes("cyan") || raw.includes("ciano")) {
+      return {
+        code: "C",
+        name: t("toner.cyan"),
+        main: "#0095d9",
+        deep: "#035388",
+        bright: "#56ccf2",
+        crest: "#e0f7ff",
+        glow: "rgba(0, 149, 217, 0.16)",
+        delay: "0s",
+      };
     }
     if (raw.includes("magenta")) {
-      return { code: "M", name: t("toner.magenta"), main: "#be185d", deep: "#9d174d", light: "#f472b6" };
+      return {
+        code: "M",
+        name: t("toner.magenta"),
+        main: "#d11572",
+        deep: "#7a0c42",
+        bright: "#f76ab0",
+        crest: "#ffe3f1",
+        glow: "rgba(209, 21, 114, 0.16)",
+        delay: "-1.1s",
+      };
     }
-    if (raw.includes("yellow")) {
-      return { code: "Y", name: t("toner.yellow"), main: "#ca8a04", deep: "#a16207", light: "#fde047" };
+    if (raw.includes("yellow") || raw.includes("giallo")) {
+      return {
+        code: "Y",
+        name: t("toner.yellow"),
+        main: "#e5b400",
+        deep: "#946800",
+        bright: "#ffea70",
+        crest: "#fffbe0",
+        glow: "rgba(229, 180, 0, 0.2)",
+        delay: "-2.2s",
+      };
     }
-    return { code: "K", name: t("toner.black"), main: "#1f2328", deep: "#0b0d10", light: "#6b7280" };
+    return {
+      code: "K",
+      name: t("toner.black"),
+      main: "#1e2026",
+      deep: "#07080a",
+      bright: "#575c6a",
+      crest: "#d4d8e2",
+      glow: "rgba(24, 24, 27, 0.12)",
+      delay: "-3.1s",
+    };
   });
 
   const pct = $derived(Math.max(0, Math.min(100, supply.percent ?? 0)));
   const isLow = $derived(supply.percent != null && pct <= 20);
   const isWarning = $derived(supply.percent != null && pct > 20 && pct <= 30);
-
-  const tubeTop = 34;
-  const tubeHeight = 88;
-  const fillHeight = $derived((pct / 100) * tubeHeight);
-  const fillY = $derived(tubeTop + (tubeHeight - fillHeight));
+  const visualPct = $derived(pct >= 96 ? 94 : pct);
 
   const statusText = $derived.by(() => {
     if (supply.percent == null) return supply.status_label;
@@ -36,173 +68,376 @@
 </script>
 
 <article
-  class={[compact ? "toner-mini" : "toner-card", { low: isLow, warn: isWarning }]}
-  style:--toner-color={channel.main}
-  style:--toner-light={channel.light}
+  class={["vial-card", { compact, low: isLow, warn: isWarning }]}
+  style:--ink-main={channel.main}
+  style:--ink-deep={channel.deep}
+  style:--ink-bright={channel.bright}
+  style:--ink-crest={channel.crest}
+  style:--ink-glow={channel.glow}
+  style:--wave-delay={channel.delay}
   title={`${channel.name}: ${supply.percent != null ? `${pct}%` : supply.status_label}`}
 >
-  <div class={compact ? "toner-mini-visual" : "toner-visual"} aria-hidden="true">
-    <svg class={compact ? "cartridge-mini-svg" : "cartridge-svg"} viewBox="0 0 68 144" fill="none">
-      <defs>
-        <clipPath id={`tube-clip-${channel.code}-${supply.index}-${compact ? "c" : "f"}`}>
-          <rect x="14" y="32" width="40" height="92" rx="10" />
-        </clipPath>
-        <linearGradient
-          id={`toner-grad-${channel.code}-${supply.index}-${compact ? "c" : "f"}`}
-          x1="14"
-          y1="0"
-          x2="54"
-          y2="0"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stop-color={channel.deep} />
-          <stop offset="35%" stop-color={channel.main} />
-          <stop offset="72%" stop-color={channel.light} stop-opacity="0.92" />
-          <stop offset="100%" stop-color={channel.deep} />
-        </linearGradient>
-        <linearGradient
-          id={`glass-sheen-${channel.code}-${supply.index}-${compact ? "c" : "f"}`}
-          x1="14"
-          y1="0"
-          x2="54"
-          y2="0"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stop-color="#0f172a" stop-opacity="0.12" />
-          <stop offset="22%" stop-color="#ffffff" stop-opacity="0.45" />
-          <stop offset="36%" stop-color="#ffffff" stop-opacity="0.06" />
-          <stop offset="85%" stop-color="#0f172a" stop-opacity="0.06" />
-          <stop offset="100%" stop-color="#0f172a" stop-opacity="0.16" />
-        </linearGradient>
-      </defs>
+  <!-- Ampolla cilindrica in vetro + tappo metallico + fluido animato GPU -->
+  <div class="vial-shell" aria-hidden="true">
+    <div class="vial-nozzle"></div>
+    <div class="vial-collar">
+      <span class="vial-chip"></span>
+      <span class="vial-band"></span>
+    </div>
 
-      <rect x="25" y="4" width="18" height="7" rx="2.5" fill="#27272a" />
-      <rect x="20" y="10" width="28" height="10" rx="3" fill="#18181b" />
-      <rect x="16" y="20" width="36" height="8" rx="2" fill="#d4d4d8" stroke="#a1a1aa" stroke-width="1" />
-      <rect x="16" y="26" width="36" height="4" fill={channel.main} />
+    <div class="vial-chamber">
+      {#if pct > 0}
+        <div class="vial-fluid" style:height={`${visualPct}%`}>
+          <!-- Onde fluide continue (solo translate3d su layer isolato: zero sfarfallio) -->
+          <svg class="wave-svg wave-back" viewBox="0 0 120 12" preserveAspectRatio="none">
+            <path
+              d="M 0 6 Q 15 11 30 6 T 60 6 T 90 6 T 120 6 L 120 12 L 0 12 Z"
+              fill={channel.bright}
+              fill-opacity="0.52"
+            />
+          </svg>
+          <svg class="wave-svg wave-front" viewBox="0 0 120 12" preserveAspectRatio="none">
+            <path
+              d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 L 120 12 L 0 12 Z"
+              fill={channel.main}
+            />
+            <path
+              d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6"
+              stroke={channel.crest}
+              stroke-opacity="0.65"
+              stroke-width="1.35"
+              fill="none"
+            />
+          </svg>
 
-      <rect x="14" y="32" width="40" height="92" rx="10" fill="#efede8" stroke="#d5d1c8" stroke-width="1.2" />
+          <div class="fluid-body">
+            {#if pct > 16}
+              <span class="bubble b1"></span>
+              <span class="bubble b2"></span>
+              <span class="bubble b3"></span>
+            {/if}
+          </div>
+        </div>
+      {/if}
 
-      <g clip-path={`url(#tube-clip-${channel.code}-${supply.index}-${compact ? "c" : "f"})`}>
-        <rect
-          class="toner-fill-rect"
-          x="14"
-          y={fillY}
-          width="40"
-          height={fillHeight + 4}
-          fill={`url(#toner-grad-${channel.code}-${supply.index}-${compact ? "c" : "f"})`}
-        />
-        {#if pct > 2}
-          <ellipse
-            class="toner-meniscus"
-            cx="34"
-            cy={fillY}
-            rx="20"
-            ry="3.2"
-            fill={channel.light}
-            fill-opacity="0.55"
-          />
-        {/if}
-        <rect x="14" y="32" width="40" height="92" fill={`url(#glass-sheen-${channel.code}-${supply.index}-${compact ? "c" : "f"})`} />
-      </g>
+      <!-- Ottica vetro fissa (riflesso speculare + curvatura + tacche incise) -->
+      <div class="vial-glass-optics"></div>
+      <div class="vial-ticks">
+        <span></span>
+        <span class="mid"></span>
+        <span></span>
+      </div>
+    </div>
 
-      <line x1="17" y1="56" x2="23" y2="56" stroke="#71717a" stroke-opacity="0.45" stroke-width="1" />
-      <line x1="17" y1="78" x2="26" y2="78" stroke="#71717a" stroke-opacity="0.55" stroke-width="1.2" />
-      <line x1="17" y1="100" x2="23" y2="100" stroke="#71717a" stroke-opacity="0.45" stroke-width="1" />
-
-      <rect x="16" y="124" width="36" height="9" rx="3" fill="#27272a" />
-      <rect x="22" y="133" width="24" height="5" rx="2" fill="#52525b" />
-    </svg>
+    <div class="vial-base"></div>
   </div>
 
-  {#if compact}
-    <div class="toner-mini-meta">
-      <div class="toner-mini-top">
-        <span class="toner-mini-code mono">{channel.code}</span>
-        <span class="toner-mini-pct mono">{supply.percent != null ? `${pct}%` : "—"}</span>
-      </div>
-      <span class="toner-mini-sub">{channel.name}</span>
+  <div class="vial-meta">
+    <div class="vial-top">
+      <span class="vial-code mono">{channel.code}</span>
+      <span class="vial-pct mono">{supply.percent != null ? `${pct}%` : "—"}</span>
     </div>
-  {:else}
-    <div class="toner-info">
-      <div class="toner-head">
-        <span class="toner-code mono">{channel.code}</span>
-        <span class="toner-name">{channel.name}</span>
-      </div>
-      <div class="toner-pct mono">{supply.percent != null ? `${pct}%` : supply.status_label}</div>
-      <div class="toner-state">{statusText}</div>
-    </div>
-  {/if}
+    <span class="vial-name">{channel.name}</span>
+    {#if !compact || isLow || isWarning}
+      <span class={["vial-state", { low: isLow, warn: isWarning }]}>{statusText}</span>
+    {/if}
+  </div>
 </article>
 
 <style>
-  .toner-mini {
+  .vial-card {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 10px 6px 6px;
+    gap: 11px;
+    padding: 9px 12px 9px 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 9px;
     background: var(--surface-alt);
     min-width: 0;
+    transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    overflow: hidden;
   }
 
-  .toner-mini.low {
-    border-color: #fecaca;
-    background: #fef2f2;
+  .vial-card:hover {
+    border-color: var(--border-strong);
+    background: #ffffff;
+    box-shadow: var(--shadow-sm);
   }
 
-  .toner-mini.warn {
-    border-color: #f3d796;
-    background: #fffdf4;
+  .vial-card.low {
+    border-color: #f3b5b5;
+    background: #fef5f5;
+  }
+  .vial-card.warn {
+    border-color: #ebd08c;
+    background: #fffcf0;
   }
 
-  .toner-mini-visual {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-  }
-
-  .cartridge-mini-svg {
-    width: 24px;
-    height: 48px;
-    display: block;
-  }
-
-  .toner-mini-meta {
+  /* Struttura fisica dell'ampolla */
+  .vial-shell {
+    width: 34px;
     display: flex;
     flex-direction: column;
-    gap: 1px;
-    min-width: 0;
+    align-items: center;
+    flex-shrink: 0;
+    transform: translateZ(0);
   }
 
-  .toner-mini-top {
+  .vial-card:not(.compact) .vial-shell {
+    width: 48px;
+  }
+
+  .vial-nozzle {
+    width: 56%;
+    height: 6px;
+    border-radius: 3px 3px 1px 1px;
+    background: linear-gradient(90deg, #16171a 0%, #4b4f59 35%, #23252c 72%, #111215 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  .vial-collar {
+    position: relative;
+    width: 82%;
+    height: 8px;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, #9ca3af 0%, #f3f4f6 32%, #d1d5db 70%, #8e95a2 100%);
+    border: 0.5px solid rgba(15, 23, 42, 0.2);
+    border-bottom: 0;
+    overflow: hidden;
+  }
+
+  .vial-chip {
+    position: absolute;
+    right: 3px;
+    top: 1.5px;
+    width: 5px;
+    height: 3px;
+    border-radius: 0.6px;
+    background: linear-gradient(90deg, #ca8a04, #fde047, #a16207);
+  }
+
+  .vial-band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    background: var(--ink-main);
+  }
+
+  /* Camera cilindrica traslucida: overflow hidden isola il fluido -> zero sfarfallio */
+  .vial-chamber {
+    position: relative;
+    width: 100%;
+    height: 50px;
+    border-radius: 7px;
+    background: linear-gradient(90deg, #dcdde2 0%, #f6f7f9 28%, #eef0f4 76%, #cfd2da 100%);
+    border: 1px solid rgba(24, 24, 27, 0.18);
+    box-shadow:
+      inset 2px 0 4px rgba(15, 23, 42, 0.12),
+      inset -2px 0 4px rgba(15, 23, 42, 0.14),
+      0 2px 5px rgba(15, 23, 42, 0.08);
+    overflow: hidden;
+    isolation: isolate;
+    transform: translateZ(0);
+  }
+
+  .vial-card:not(.compact) .vial-chamber {
+    height: 88px;
+    border-radius: 9px;
+  }
+
+  .vial-fluid {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    transition: height 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .fluid-body {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      var(--ink-deep) 0%,
+      var(--ink-main) 24%,
+      var(--ink-bright) 42%,
+      var(--ink-main) 66%,
+      var(--ink-deep) 100%
+    );
+    box-shadow: inset 0 -5px 8px rgba(0, 0, 0, 0.22);
+  }
+
+  .wave-svg {
+    position: absolute;
+    left: 0;
+    top: -6px;
+    width: 200%;
+    height: 8px;
+    display: block;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .wave-front {
+    z-index: 2;
+    animation: kp-fluid-fwd 3.4s linear infinite;
+    animation-delay: var(--wave-delay, 0s);
+  }
+
+  .wave-back {
+    z-index: 1;
+    top: -7px;
+    animation: kp-fluid-rev 5.2s linear infinite;
+    animation-delay: var(--wave-delay, 0s);
+  }
+
+  .vial-card:hover .wave-front {
+    animation-duration: 2.1s;
+  }
+  .vial-card:hover .wave-back {
+    animation-duration: 3.2s;
+  }
+
+  @keyframes kp-fluid-fwd {
+    0% { transform: translate3d(0%, 0, 0); }
+    100% { transform: translate3d(-50%, 0, 0); }
+  }
+
+  @keyframes kp-fluid-rev {
+    0% { transform: translate3d(-50%, 0, 0); }
+    100% { transform: translate3d(0%, 0, 0); }
+  }
+
+  /* Micro-bollicine interne */
+  .bubble {
+    position: absolute;
+    border-radius: 50%;
+    background: var(--ink-crest);
+    opacity: 0;
+    animation: kp-bubble-rise 4.4s ease-in infinite;
+    animation-delay: var(--wave-delay, 0s);
+  }
+  .bubble.b1 { left: 26%; bottom: 10%; width: 3px; height: 3px; }
+  .bubble.b2 { left: 62%; bottom: 18%; width: 2.5px; height: 2.5px; animation-duration: 5.3s; animation-delay: -1.7s; }
+  .bubble.b3 { left: 44%; bottom: 4%; width: 2px; height: 2px; animation-duration: 3.9s; animation-delay: -2.8s; }
+
+  @keyframes kp-bubble-rise {
+    0% { transform: translate3d(0, 0, 0); opacity: 0; }
+    20% { opacity: 0.55; }
+    85% { opacity: 0.4; }
+    100% { transform: translate3d(0, -18px, 0); opacity: 0; }
+  }
+
+  /* Riflesso vetro cilindrico fisso sopra il liquido */
+  .vial-glass-optics {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgba(15, 23, 42, 0.22) 0%,
+      rgba(255, 255, 255, 0.04) 14%,
+      rgba(255, 255, 255, 0.62) 23%,
+      rgba(255, 255, 255, 0.12) 33%,
+      rgba(255, 255, 255, 0) 60%,
+      rgba(255, 255, 255, 0.18) 84%,
+      rgba(15, 23, 42, 0.24) 100%
+    );
+  }
+
+  .vial-ticks {
+    position: absolute;
+    left: 2px;
+    top: 22%;
+    bottom: 22%;
+    z-index: 5;
     display: flex;
-    align-items: baseline;
-    gap: 5px;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .vial-ticks span {
+    display: block;
+    width: 4px;
+    height: 1px;
+    background: rgba(24, 24, 27, 0.45);
+    box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.5);
+  }
+  .vial-ticks span.mid {
+    width: 6.5px;
   }
 
-  .toner-mini-code {
+  .vial-base {
+    width: 84%;
+    height: 6px;
+    border-radius: 1px 1px 4px 4px;
+    background: linear-gradient(90deg, #141518 0%, #3d414a 36%, #202228 74%, #0f1013 100%);
+    box-shadow: 0 2px 3px rgba(15, 23, 42, 0.22);
+  }
+
+  /* Testo e percentuale */
+  .vial-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .vial-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .vial-code {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    background: var(--toner-color);
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: var(--ink-main);
     color: #ffffff;
     font-size: 0.68rem;
     font-weight: 800;
+    flex-shrink: 0;
   }
 
-  .toner-mini-pct {
-    font-size: 0.92rem;
-    font-weight: 700;
+  .vial-pct {
+    font-size: 1.02rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
     color: var(--text);
+    line-height: 1;
   }
 
-  .toner-mini-sub {
-    font-size: 0.69rem;
+  .vial-name {
+    font-size: 0.72rem;
+    font-weight: 500;
     color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vial-state {
+    font-size: 0.67rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .vial-state.warn { color: #b45309; }
+  .vial-state.low { color: #b91c1c; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wave-front,
+    .wave-back,
+    .bubble {
+      animation: none !important;
+    }
   }
 </style>

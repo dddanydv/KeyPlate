@@ -20,9 +20,13 @@ Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1
 - [x] **Step 1 — Ergonomia Mobile & Swipe Drawer**
   - [x] Gesture swipe fluida da sinistra a destra per aprire/chiudere il menu laterale seguendo il dito
   - [x] Supporto safe-area (`100dvh`, notch e barra gesture), tap target comodi e blocco scroll sfondo a menu aperto
-- [ ] **Step 2 — Setup Wizard Personalizzato & Profilo Base / Esperto**
-  - [ ] Wizard guidato al primo avvio (lingua, modalità Standalone vs LAN Spooler, prima stampante)
-  - [ ] Profilo UI globale **Base** (ufficio/stampa rapida: nasconde lastre CMYK, TAC, VDP, imposizione avanzata e settaggi raw) vs **Esperto** (studio prestampa completo), commutabile in ogni momento e collegabile ai ruoli RBAC
+- [x] **Step 2 — Setup Wizard Personalizzato & Profilo Base / Esperto**
+  - [x] Wizard guidato al primo avvio (lingua, profilo d'uso, modalità Standalone vs LAN Spooler, scansione stampanti LAN)
+  - [x] Profilo UI globale **Base** (ufficio/stampa rapida: nasconde lastre CMYK, TAC, VDP, imposizione avanzata e settaggi raw) vs **Esperto** (studio prestampa completo), commutabile in ogni momento e collegabile ai ruoli RBAC
+- [x] **Step 2b — UI di Precisione, Ampolle Toner & Nuova Manutenzione**
+  - [x] Superfici studio neutre ad alto contrasto con riga di registro CMYK da 2px e icone coerenti nella sidebar
+  - [x] Ampolle toner in vetro con liquido animato GPU senza sfarfallio e colonna cassetti allineata in Dashboard
+  - [x] Console Manutenzione di precisione con indicatori radiali, righelli calibrati e barra Priorità Interventi
 - [ ] **Step 3 — Android Nativo & Condivisione**
   - [ ] Richiesta esplicita delle autorizzazioni runtime per rete LAN e notifiche
   - [ ] Intent-filter nativi `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Condividi con Keyplate" per PDF e immagini)

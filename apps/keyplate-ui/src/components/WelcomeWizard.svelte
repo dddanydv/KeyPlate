@@ -3,16 +3,23 @@
   import { processAvatarFile } from "../lib/avatarUtils";
   import { reportError } from "../lib/errorCenter.svelte";
   import {
+    getExperienceLevel,
+    setExperienceLevel,
+    type ExperienceLevel,
+  } from "../lib/experienceProfile.svelte";
+  import {
     availableLocales,
     getLocale,
     setLocalePreference,
     t,
   } from "../lib/i18n.svelte";
   import {
+    discoverPrintersInSubnet,
     listPrinterCatalog,
     savePrinterProfile,
     testPrinterConnection,
     type ConnectionTestDto,
+    type DiscoveredPrinterDto,
     type PrinterModelSpecDto,
   } from "../lib/settingsApi";
   import {
@@ -27,7 +34,7 @@
   import type { KeyplateConfig } from "../lib/types";
   import KeyplateLoader from "./KeyplateLoader.svelte";
 
-  type WizardStep = 0 | 1 | 2 | 3 | 4;
+  type WizardStep = 0 | 1 | 2 | 3 | 4 | 5;
 
   const GREETINGS = [
     "Ciao",
@@ -54,9 +61,10 @@
 
   let step = $state<WizardStep>(0);
   let greetIdx = $state(0);
+  let experience = $state<ExperienceLevel>(getExperienceLevel());
   let mode = $state<"standalone" | "spooler">("standalone");
 
-  // Step 3A: Standalone
+  // Step 4A: Standalone
   let catalog = $state<PrinterModelSpecDto[]>([]);
   let printerId = $state<string | null>(null);
   let printerName = $state("Konica Minolta bizhub C224e");
@@ -66,8 +74,11 @@
   let printerModel = $state("");
   let testingPrinter = $state(false);
   let printerTest = $state<ConnectionTestDto | null>(null);
+  let scanningLan = $state(false);
+  let lanFound = $state<DiscoveredPrinterDto[]>([]);
+  let lanEmpty = $state(false);
 
-  // Step 3B: Spooler + Auth
+  // Step 4B: Spooler + Auth
   let spoolUrl = $state("http://192.168.1.205:8740");
   let spoolOrigin = $state("Keyplate Studio");
   let spoolToken = $state("");
@@ -85,6 +96,11 @@
 
   const locales = availableLocales();
 
+  function pickExperience(next: ExperienceLevel) {
+    experience = next;
+    setExperienceLevel(next, true);
+  }
+
   async function onPickWizardAvatar(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -95,6 +111,28 @@
     } catch (err) {
       errMsg = reportError("Wizard", err, false).summary;
     }
+  }
+
+  async function handleScanLan() {
+    scanningLan = true;
+    errMsg = null;
+    lanEmpty = false;
+    try {
+      const list = await discoverPrintersInSubnet(null, "public");
+      lanFound = list;
+      lanEmpty = list.length === 0;
+    } catch (e) {
+      errMsg = reportError("Wizard", e, false).summary;
+    } finally {
+      scanningLan = false;
+    }
+  }
+
+  function applyDiscovered(d: DiscoveredPrinterDto) {
+    printerIp = d.ip;
+    printerPort = d.port || 9100;
+    printerName = d.model ?? d.sys_name ?? `Printer ${d.ip}`;
+    printerTest = null;
   }
 
   async function handleTestPrinter() {
@@ -133,6 +171,7 @@
     saving = true;
     errMsg = null;
     okMsg = null;
+    setExperienceLevel(experience, true);
     try {
       if (mode === "standalone") {
         await saveSpoolerConfig({
@@ -183,7 +222,7 @@
             avatarDataUrl: authAvatar,
           });
           okMsg = t("account.register_pending_ok", { user: reqUser.username });
-          step = 4;
+          step = 5;
           return;
         } else if (authAction === "login" && authUser.trim() && authPass) {
           await spoolerAuthLogin({
@@ -193,7 +232,7 @@
           });
         }
       }
-      step = 4;
+      step = 5;
     } catch (e) {
       errMsg = reportError("Wizard", e, false).summary;
     } finally {
@@ -236,16 +275,12 @@
 </script>
 
 <div class="onboard-backdrop" role="dialog" aria-modal="true" aria-label={t("wizard.step1_title")}>
-  <!-- Sottili crocini di registro tipografici negli angoli -->
   <span class="crop-mark tl" aria-hidden="true"></span>
   <span class="crop-mark tr" aria-hidden="true"></span>
   <span class="crop-mark bl" aria-hidden="true"></span>
   <span class="crop-mark br" aria-hidden="true"></span>
 
   {#if step === 0}
-    <!-- ================================================================ -->
-    <!-- STEP 0: SCHERMATA "HELLO" MULTILINGUA ANIMATA (STILE IOS/ANDROID) -->
-    <!-- ================================================================ -->
     <div class="hello-stage">
       <button type="button" class="hello-skip" onclick={onDone}>{t("wizard.skip")}</button>
 
@@ -293,13 +328,10 @@
       </div>
     </div>
   {:else}
-    <!-- ================================================================ -->
-    <!-- STEP 1..4: SETUP GUIDATO PULITO CON TRANSIZIONI MORBIDE           -->
-    <!-- ================================================================ -->
     <div class="wiz-card">
       <header class="wiz-top">
         <div class="wiz-brand-mini">
-          <img src="/keyplate-icon.svg" alt="" class="wiz-mini-logo" />
+          <img src="/keyplate-icon.png" alt="" class="wiz-mini-logo" />
           <strong>Keyplate</strong>
         </div>
 
@@ -308,6 +340,7 @@
           <span class={["pbar", { active: step >= 2 }]}></span>
           <span class={["pbar", { active: step >= 3 }]}></span>
           <span class={["pbar", { active: step >= 4 }]}></span>
+          <span class={["pbar", { active: step >= 5 }]}></span>
         </div>
 
         <button type="button" class="wiz-skip-btn" onclick={onDone}>{t("wizard.skip")}</button>
@@ -317,7 +350,7 @@
         {#key step}
           <div class="wiz-pane">
             {#if step === 1}
-              <span class="wiz-kicker mono">{t("wizard.step_language")} · 01 / 04</span>
+              <span class="wiz-kicker mono">{t("wizard.step_language")} · 01 / 05</span>
               <h2>{t("wizard.step1_title")}</h2>
               <p class="muted">{t("wizard.step1_subtitle")}</p>
 
@@ -335,7 +368,47 @@
                 {/each}
               </div>
             {:else if step === 2}
-              <span class="wiz-kicker mono">{t("wizard.step_mode")} · 02 / 04</span>
+              <span class="wiz-kicker mono">{t("wizard.step_profile")} · 02 / 05</span>
+              <h2>{t("wizard.step_profile_title")}</h2>
+              <p class="muted">{t("wizard.step_profile_subtitle")}</p>
+
+              <div class="choice-grid">
+                <button
+                  type="button"
+                  class={["mode-tile", { selected: experience === "basic" }]}
+                  onclick={() => pickExperience("basic")}
+                >
+                  <div class="mode-tile-head">
+                    <strong>{t("experience.basic_title")}</strong>
+                    <span class="radio-ring"></span>
+                  </div>
+                  <p class="muted small">{t("experience.basic_hint")}</p>
+                  <ul class="exp-list">
+                    <li>{t("experience.basic_b1")}</li>
+                    <li>{t("experience.basic_b2")}</li>
+                    <li>{t("experience.basic_b3")}</li>
+                  </ul>
+                </button>
+
+                <button
+                  type="button"
+                  class={["mode-tile", { selected: experience === "expert" }]}
+                  onclick={() => pickExperience("expert")}
+                >
+                  <div class="mode-tile-head">
+                    <strong>{t("experience.expert_title")}</strong>
+                    <span class="radio-ring"></span>
+                  </div>
+                  <p class="muted small">{t("experience.expert_hint")}</p>
+                  <ul class="exp-list">
+                    <li>{t("experience.expert_b1")}</li>
+                    <li>{t("experience.expert_b2")}</li>
+                    <li>{t("experience.expert_b3")}</li>
+                  </ul>
+                </button>
+              </div>
+            {:else if step === 3}
+              <span class="wiz-kicker mono">{t("wizard.step_mode")} · 03 / 05</span>
               <h2>{t("wizard.step2_title")}</h2>
               <p class="muted">{t("wizard.step2_subtitle")}</p>
 
@@ -364,29 +437,60 @@
                   <p class="muted small">{t("wizard.mode_spooler_hint")}</p>
                 </button>
               </div>
-            {:else if step === 3 && mode === "standalone"}
-              <span class="wiz-kicker mono">{t("wizard.step_setup")} · 03 / 04</span>
+            {:else if step === 4 && mode === "standalone"}
+              <span class="wiz-kicker mono">{t("wizard.step_setup")} · 04 / 05</span>
               <h2>{t("wizard.step3_standalone_title")}</h2>
               <p class="muted">{t("wizard.step3_standalone_subtitle")}</p>
 
               <div class="wiz-form">
+                <div class="inline-row">
+                  <button
+                    type="button"
+                    class="btn secondary sm"
+                    disabled={scanningLan}
+                    onclick={handleScanLan}
+                  >
+                    {scanningLan ? t("wizard.scan_lan_busy") : t("wizard.scan_lan_btn")}
+                  </button>
+                  {#if lanEmpty}
+                    <span class="small muted">{t("wizard.scan_lan_none")}</span>
+                  {/if}
+                </div>
+
+                {#if lanFound.length > 0}
+                  <div class="wiz-disc-list">
+                    {#each lanFound as d (d.ip)}
+                      <button
+                        type="button"
+                        class={["wiz-disc-chip", { active: printerIp === d.ip }]}
+                        onclick={() => applyDiscovered(d)}
+                      >
+                        <strong>{d.model ?? d.sys_name ?? d.ip}</strong>
+                        <span class="mono muted">{d.ip}</span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+
                 <label class="w-field">
                   <span>{t("settings.printers.display_name")}</span>
                   <input type="text" bind:value={printerName} />
                 </label>
 
-                <div class="w-grid-2">
+                <div class={experience === "expert" ? "w-grid-2" : ""}>
                   <label class="w-field">
                     <span>{t("settings.printers.ip_hostname")}</span>
                     <input type="text" class="mono" bind:value={printerIp} />
                   </label>
-                  <label class="w-field">
-                    <span>{t("settings.printers.raw_port")}</span>
-                    <input type="number" class="mono" bind:value={printerPort} />
-                  </label>
+                  {#if experience === "expert"}
+                    <label class="w-field">
+                      <span>{t("settings.printers.raw_port")}</span>
+                      <input type="number" class="mono" bind:value={printerPort} />
+                    </label>
+                  {/if}
                 </div>
 
-                {#if catalog.length > 0}
+                {#if experience === "expert" && catalog.length > 0}
                   <label class="w-field">
                     <span>{t("settings.printers.catalog_profile")}</span>
                     <select bind:value={printerModel}>
@@ -414,8 +518,8 @@
                   {/if}
                 </div>
               </div>
-            {:else if step === 3}
-              <span class="wiz-kicker mono">{t("wizard.step_setup")} · 03 / 04</span>
+            {:else if step === 4}
+              <span class="wiz-kicker mono">{t("wizard.step_setup")} · 04 / 05</span>
               <h2>{t("wizard.step3_spooler_title")}</h2>
               <p class="muted">{t("wizard.step3_spooler_subtitle")}</p>
 
@@ -522,7 +626,6 @@
                 {/if}
               </div>
             {:else}
-              <!-- STEP 4: PRONTO + LANCIO TOUR SPOTLIGHT -->
               <div class="ready-center">
                 <div class="ready-badge" aria-hidden="true">
                   <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -530,8 +633,14 @@
                     <path d="M9.5 14.3 12.6 17.4 18.8 11.2" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
                 </div>
-                <span class="wiz-kicker mono">{t("wizard.step_ready")} · 04 / 04</span>
+                <span class="wiz-kicker mono">{t("wizard.step_ready")} · 05 / 05</span>
                 <h2>{t("wizard.ready_title")}</h2>
+                <span class="ready-pill mono">
+                  {t("wizard.ready_summary", {
+                    profile: experience === "basic" ? t("experience.basic_short") : t("experience.expert_short"),
+                    mode: mode === "spooler" ? t("mode.spooler") : t("mode.standalone"),
+                  })}
+                </span>
                 <p class="muted ready-sub">{t("wizard.ready_subtitle")}</p>
 
                 {#if okMsg}
@@ -556,7 +665,7 @@
         {/key}
       </div>
 
-      {#if step < 4}
+      {#if step < 5}
         <footer class="wiz-foot">
           <button
             type="button"
@@ -569,12 +678,13 @@
             {t("wizard.back")}
           </button>
 
-          {#if step < 3}
+          {#if step < 4}
             <button
               type="button"
               class="btn primary sm"
               onclick={() => {
                 errMsg = null;
+                if (step === 2) setExperienceLevel(experience, true);
                 step = (step + 1) as WizardStep;
               }}
             >
@@ -612,7 +722,6 @@
     to { opacity: 1; }
   }
 
-  /* Sottili crocini tipografici agli angoli della pagina */
   .crop-mark {
     position: fixed;
     width: 18px;
@@ -625,7 +734,6 @@
   .crop-mark.bl { bottom: 20px; left: 20px; border-bottom: 1.5px solid #152033; border-left: 1.5px solid #152033; }
   .crop-mark.br { bottom: 20px; right: 20px; border-bottom: 1.5px solid #152033; border-right: 1.5px solid #152033; }
 
-  /* STEP 0: HELLO MULTILINGUA */
   .hello-stage {
     position: relative;
     width: 100%;
@@ -759,10 +867,9 @@
   .hello-cmyk-bar .y { background: #f7dc00; }
   .hello-cmyk-bar .k { background: #152033; }
 
-  /* STEP 1..4: CARD SETUP */
   .wiz-card {
     width: min(680px, 100%);
-    max-height: min(88vh, 660px);
+    max-height: min(88vh, 690px);
     background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(22px) saturate(160%);
     -webkit-backdrop-filter: blur(22px) saturate(160%);
@@ -805,7 +912,7 @@
     gap: 6px;
   }
   .pbar {
-    width: 28px;
+    width: 24px;
     height: 3.5px;
     border-radius: 999px;
     background: rgba(24, 24, 27, 0.12);
@@ -896,6 +1003,18 @@
   .mode-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .mode-tile p { margin: 4px 0 0; line-height: 1.42; }
 
+  .exp-list {
+    margin: 8px 0 0;
+    padding: 8px 0 0 16px;
+    border-top: 1px solid rgba(24, 24, 27, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.75rem;
+    line-height: 1.38;
+    color: var(--muted);
+  }
+
   .radio-ring {
     width: 15px;
     height: 15px;
@@ -911,6 +1030,31 @@
   .wiz-form { display: flex; flex-direction: column; gap: 11px; }
   .w-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .span-2 { grid-column: 1 / -1; }
+
+  .wiz-disc-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wiz-disc-chip {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-alt);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 0.76rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .wiz-disc-chip.active {
+    border-color: var(--ink);
+    background: #ffffff;
+    box-shadow: 0 0 0 1px var(--ink);
+  }
 
   .w-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .w-field span { font-size: 0.74rem; color: var(--muted); font-weight: 500; }
@@ -975,6 +1119,14 @@
     margin-bottom: 4px;
   }
   .ready-badge svg { width: 28px; height: 28px; }
+  .ready-pill {
+    font-size: 0.73rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--text);
+  }
   .ready-sub { max-width: 440px; }
   .ready-actions {
     margin-top: 8px;
@@ -1019,6 +1171,6 @@
     .choice-grid,
     .w-grid-2,
     .auth-seg { grid-template-columns: 1fr; }
-    .pbar { width: 18px; }
+    .pbar { width: 16px; }
   }
 </style>

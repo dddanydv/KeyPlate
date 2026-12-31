@@ -2,6 +2,11 @@
   import { onMount } from "svelte";
   import { reportError } from "../lib/errorCenter.svelte";
   import { getLocale, t } from "../lib/i18n.svelte";
+  import {
+    getExperienceLevel,
+    isBasic,
+    setExperienceLevel,
+  } from "../lib/experienceProfile.svelte";
   import { getPaperStandard, setPaperStandard } from "../lib/paperStandards.svelte";
   import {
     getAutoPreflight,
@@ -10,7 +15,7 @@
     setDefaultTacWarnPct,
   } from "../lib/prepressPrefs.svelte";
   import type { IccProfileInfo } from "../lib/printTypes";
-  import type { KeyplateConfig, PrinterProfile } from "../lib/types";
+  import type { KeyplateConfig, PrinterProfile, SettingsCategory } from "../lib/types";
   import {
     getSpoolerConfig,
     saveSpoolerConfig,
@@ -40,14 +45,13 @@
     type UpdateCheckDto,
   } from "../lib/settingsApi";
 
-  type SettingsCategory = "printers" | "network" | "color" | "system" | "about";
-
   const APP_VERSION = "1.0.0";
   const ADV_PREF_KEY = "keyplate.settings.advanced";
 
   let {
     config,
     selectedPrinterId,
+    activeCat = $bindable<SettingsCategory>("printers"),
     onSelectPrinter,
     onConfigUpdated,
     onOpenWizard,
@@ -55,14 +59,21 @@
   }: {
     config: KeyplateConfig | null;
     selectedPrinterId: string;
+    activeCat?: SettingsCategory;
     onSelectPrinter: (id: string) => void;
     onConfigUpdated: (next: KeyplateConfig, focusPrinterId?: string) => void;
     onOpenWizard?: () => void;
     onOpenTour?: () => void;
   } = $props();
-
-  let activeCat = $state<SettingsCategory>("printers");
   let advancedMode = $state(false);
+  const basicMode = $derived(isBasic());
+  const effectiveAdvanced = $derived(!basicMode && advancedMode);
+
+  $effect(() => {
+    if (basicMode && activeCat === "color") {
+      activeCat = "printers";
+    }
+  });
 
   const printers = $derived<PrinterProfile[]>(config?.printers ?? []);
   const defaultPrinterId = $derived(config?.default_printer ?? "");
@@ -146,13 +157,16 @@
     printerCatalog.find((c) => c.id === formModelProfile) ?? null
   );
 
-  const categories = $derived<{ id: SettingsCategory; label: string; sub: string }[]>([
-    { id: "printers", label: t("settings_ui.cat_printers"), sub: t("settings_ui.cat_printers_sub") },
-    { id: "network", label: t("settings_ui.cat_network"), sub: t("settings_ui.cat_network_sub") },
-    { id: "color", label: t("settings_ui.cat_color"), sub: t("settings_ui.cat_color_sub") },
-    { id: "system", label: t("settings_ui.cat_system"), sub: t("settings_ui.cat_system_sub") },
-    { id: "about", label: t("settings_ui.cat_about"), sub: t("settings_ui.cat_about_sub") },
-  ]);
+  const categories = $derived.by((): { id: SettingsCategory; label: string; sub: string }[] => {
+    const all: { id: SettingsCategory; label: string; sub: string }[] = [
+      { id: "printers", label: t("settings_ui.cat_printers"), sub: t("settings_ui.cat_printers_sub") },
+      { id: "network", label: t("settings_ui.cat_network"), sub: t("settings_ui.cat_network_sub") },
+      { id: "color", label: t("settings_ui.cat_color"), sub: t("settings_ui.cat_color_sub") },
+      { id: "system", label: t("settings_ui.cat_system"), sub: t("settings_ui.cat_system_sub") },
+      { id: "about", label: t("settings_ui.cat_about"), sub: t("settings_ui.cat_about_sub") },
+    ];
+    return basicMode ? all.filter((c) => c.id !== "color") : all;
+  });
 
   const activeCategoryMeta = $derived(
     categories.find((c) => c.id === activeCat) ?? categories[0]
@@ -491,55 +505,19 @@
 </script>
 
 <section class="page prefs-root">
-  <div class="prefs-layout">
-    <!-- Navigazione categorie (colonna sinistra su desktop, pillole orizzontali su mobile) -->
-    <aside class="prefs-nav" aria-label={t("settings.tabs.aria_label")}>
-      {#each categories as cat (cat.id)}
-        <button
-          type="button"
-          class={["cat-btn", { active: activeCat === cat.id }]}
-          onclick={() => (activeCat = cat.id)}
-        >
-          <span class="cat-icon" aria-hidden="true">
-            {#if cat.id === "printers"}
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-                <path d="M5.5 7V3.5h9V7M5.5 14H4a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 4 7h12a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 16 14h-1.5" stroke-linejoin="round" />
-                <rect x="5.5" y="11.5" width="9" height="5" rx="0.8" />
-              </svg>
-            {:else if cat.id === "network"}
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-                <rect x="3" y="3.5" width="14" height="5" rx="1.5" />
-                <rect x="3" y="11.5" width="14" height="5" rx="1.5" />
-                <circle cx="6.2" cy="6" r="0.8" fill="currentColor" stroke="none" />
-                <circle cx="6.2" cy="14" r="0.8" fill="currentColor" stroke="none" />
-              </svg>
-            {:else if cat.id === "color"}
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-                <circle cx="10" cy="7.2" r="3.6" />
-                <circle cx="7.4" cy="12.2" r="3.6" />
-                <circle cx="12.6" cy="12.2" r="3.6" />
-              </svg>
-            {:else if cat.id === "system"}
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-                <circle cx="10" cy="10" r="2.6" />
-                <path d="M10 3.2v1.8M10 15v1.8M3.2 10H5M15 10h1.8M5.2 5.2l1.3 1.3M13.5 13.5l1.3 1.3M14.8 5.2l-1.3 1.3M6.5 13.5l-1.3 1.3" stroke-linecap="round" />
-              </svg>
-            {:else}
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-                <circle cx="10" cy="10" r="7" />
-                <path d="M10 9v4.2M10 6.4h.01" stroke-linecap="round" />
-              </svg>
-            {/if}
-          </span>
-          <span class="cat-label">{cat.label}</span>
-          {#if cat.id === "printers"}
-            <span class="cat-badge mono">{printers.length}</span>
-          {:else if cat.id === "network"}
-            <i class={["net-dot", { on: spoolEnabled }]} aria-hidden="true"></i>
-          {/if}
-        </button>
-      {/each}
-    </aside>
+  <div class="prefs-single">
+    <!-- Selettore sezione rapido su mobile (affianca il sottomenu nel drawer laterale) -->
+    <div class="mobile-cat-bar">
+      <select
+        class="mobile-cat-select"
+        aria-label={t("settings.tabs.aria_label")}
+        bind:value={activeCat}
+      >
+        {#each categories as cat (cat.id)}
+          <option value={cat.id}>{cat.label}</option>
+        {/each}
+      </select>
+    </div>
 
     <!-- Area contenuti principale -->
     <div class="prefs-main">
@@ -549,22 +527,24 @@
           <p class="muted">{activeCategoryMeta.sub}</p>
         </div>
 
-        <div class="level-switch" role="group" aria-label="Settings detail level">
-          <button
-            type="button"
-            class={["lvl-btn", { active: !advancedMode }]}
-            onclick={() => setAdvanced(false)}
-          >
-            {t("settings_ui.mode_simple")}
-          </button>
-          <button
-            type="button"
-            class={["lvl-btn", { active: advancedMode }]}
-            onclick={() => setAdvanced(true)}
-          >
-            {t("settings_ui.mode_advanced")}
-          </button>
-        </div>
+        {#if !basicMode}
+          <div class="level-switch" role="group" aria-label="Settings detail level">
+            <button
+              type="button"
+              class={["lvl-btn", { active: !advancedMode }]}
+              onclick={() => setAdvanced(false)}
+            >
+              {t("settings_ui.mode_simple")}
+            </button>
+            <button
+              type="button"
+              class={["lvl-btn", { active: advancedMode }]}
+              onclick={() => setAdvanced(true)}
+            >
+              {t("settings_ui.mode_advanced")}
+            </button>
+          </div>
+        {/if}
       </header>
 
       <div class="prefs-body">
@@ -614,7 +594,7 @@
                       bind:value={subnetInput}
                     />
                   </label>
-                  {#if advancedMode}
+                  {#if effectiveAdvanced}
                     <label class="f-field">
                       <span>{t("settings.printers.snmp")}</span>
                       <input type="text" class="mono" bind:value={discoveryCommunity} />
@@ -676,7 +656,7 @@
                     ? formName || t("settings.printers.profile_title")
                     : t("settings.printers.new_printer_title")}
                 </strong>
-                {#if editingId && advancedMode}
+                {#if editingId && effectiveAdvanced}
                   <span class="mono muted small"> · ID {editingId}</span>
                 {/if}
               </div>
@@ -713,7 +693,7 @@
                 />
               </label>
 
-              {#if printerCatalog.length > 0}
+              {#if !basicMode && printerCatalog.length > 0}
                 <label class="f-field span-2">
                   <span>{t("settings.printers.catalog_profile")}</span>
                   <select bind:value={formModelProfile}>
@@ -728,7 +708,7 @@
               {/if}
             </div>
 
-            {#if selectedCatalogSpec}
+            {#if !basicMode && selectedCatalogSpec}
               <div class="catalog-strip">
                 <div class="catalog-strip-top">
                   <strong>{selectedCatalogSpec.vendor} · {selectedCatalogSpec.family}</strong>
@@ -747,7 +727,7 @@
                         : "—",
                   })}
                 </div>
-                {#if selectedCatalogSpec.ppd.notes && advancedMode}
+                {#if selectedCatalogSpec.ppd.notes && effectiveAdvanced}
                   <div class="small muted">
                     {t("settings.printers.catalog_ppd_note", { note: selectedCatalogSpec.ppd.notes })}
                   </div>
@@ -756,6 +736,7 @@
             {/if}
 
             <!-- Protocollo di invio -->
+            {#if !basicMode}
             <div class="proto-block">
               <span class="sec-kicker">{t("settings_ui.protocol_label")}</span>
               <div class="grid-2">
@@ -791,6 +772,8 @@
               </div>
             </div>
 
+            {/if}
+
             <div class="inline-actions">
               <button
                 type="button"
@@ -807,7 +790,7 @@
               {/if}
             </div>
 
-            {#if advancedMode}
+            {#if effectiveAdvanced}
               <div class="adv-divider">
                 <span class="sec-kicker">{t("settings_ui.mode_advanced")} · PPD / SNMP / ICC</span>
               </div>
@@ -876,7 +859,7 @@
                   </select>
                 </label>
               </div>
-            {:else}
+            {:else if !basicMode}
               <p class="hint-line muted small">{t("settings_ui.advanced_hint_printers")}</p>
             {/if}
 
@@ -971,7 +954,7 @@
                   />
                 </label>
 
-                {#if advancedMode}
+                {#if effectiveAdvanced}
                   <label class="f-field span-2">
                     <span>{t("settings.spooler.token_label")}</span>
                     <input
@@ -1030,7 +1013,7 @@
             </div>
           {/if}
 
-          {#if advancedMode}
+          {#if effectiveAdvanced}
             <div class="group-card">
               <div class="setting-row">
                 <div>
@@ -1068,10 +1051,10 @@
               <p class="muted small no-m">{t("settings_ui.color_icc_empty")}</p>
             {:else}
               <div class="icc-list">
-                {#each cmykProfiles.slice(0, advancedMode ? 50 : 6) as p (p.path)}
+                {#each cmykProfiles.slice(0, effectiveAdvanced ? 50 : 6) as p (p.path)}
                   <div class="icc-row">
                     <strong>{p.description ?? cleanFileName(p.path)}</strong>
-                    {#if advancedMode}
+                    {#if effectiveAdvanced}
                       <span class="mono muted small break-all">{p.path}</span>
                     {/if}
                   </div>
@@ -1109,15 +1092,31 @@
                 <strong>{t("settings_ui.color_preflight_title")}</strong>
                 <p class="muted small">{t("settings_ui.color_preflight_desc")}</p>
               </div>
-              <span class="soon-badge">{t("settings_ui.coming_soon")}</span>
+              <button
+                type="button"
+                class={["mini-pill pill-btn", { active: getAutoPreflight() }]}
+                onclick={() => setAutoPreflight(!getAutoPreflight())}
+              >
+                {getAutoPreflight() ? t("preflight.enabled_label") : t("preflight.disabled_label")}
+              </button>
             </div>
 
             <div class="setting-row">
               <div>
-                <strong>{t("settings_ui.color_sep_title")}</strong>
-                <p class="muted small">{t("settings_ui.color_sep_desc")}</p>
+                <strong>{t("settings_ui.color_tac_warn_title")}</strong>
+                <p class="muted small">{t("settings_ui.color_tac_warn_desc")}</p>
               </div>
-              <span class="soon-badge">{t("settings_ui.coming_soon")}</span>
+              <div class="tac-pref-ctrl">
+                <input
+                  type="range"
+                  min="240"
+                  max="340"
+                  step="5"
+                  value={getDefaultTacWarnPct()}
+                  oninput={(e) => setDefaultTacWarnPct(Number(e.currentTarget.value))}
+                />
+                <span class="mono small">{getDefaultTacWarnPct()}%</span>
+              </div>
             </div>
           </div>
 
@@ -1126,6 +1125,54 @@
         <!-- ============================================================== -->
         {:else if activeCat === "system"}
           <div class="group-card">
+            <div class="setting-row">
+              <div>
+                <strong>{t("settings_ui.sys_profile_title")}</strong>
+                <p class="muted small">{t("settings_ui.sys_profile_desc")}</p>
+              </div>
+              <div class="level-switch" role="group" aria-label={t("settings_ui.sys_profile_title")}>
+                <button
+                  type="button"
+                  class={["lvl-btn", { active: getExperienceLevel() === "basic" }]}
+                  onclick={() => setExperienceLevel("basic", true)}
+                >
+                  {t("experience.basic_short")}
+                </button>
+                <button
+                  type="button"
+                  class={["lvl-btn", { active: getExperienceLevel() === "expert" }]}
+                  onclick={() => setExperienceLevel("expert", true)}
+                >
+                  {t("experience.expert_short")}
+                </button>
+              </div>
+            </div>
+
+            {#if basicMode}
+              <div class="setting-row">
+                <div>
+                  <strong>{t("settings_ui.color_units_title")}</strong>
+                  <p class="muted small">{t("settings_ui.color_units_desc")}</p>
+                  <div class="tag-pair">
+                    <button
+                      type="button"
+                      class={["mini-pill pill-btn", { active: getPaperStandard() === "iso" }]}
+                      onclick={() => setPaperStandard("iso")}
+                    >
+                      {t("settings_ui.color_units_iso")}
+                    </button>
+                    <button
+                      type="button"
+                      class={["mini-pill pill-btn", { active: getPaperStandard() === "ansi" }]}
+                      onclick={() => setPaperStandard("ansi")}
+                    >
+                      {t("settings_ui.color_units_ansi")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            {/if}
+
             <div class="setting-row">
               <div>
                 <strong>{t("settings_ui.sys_updates_title")}</strong>
@@ -1187,7 +1234,7 @@
             <div class="hint-line muted small">{t("settings_ui.sys_lang_note")}</div>
           </div>
 
-          {#if advancedMode && diagnostics}
+          {#if effectiveAdvanced && diagnostics}
             <div class="group-card">
               <span class="sec-kicker">{t("settings_ui.sys_diag_title")}</span>
               <div class="diag-grid">
@@ -1273,7 +1320,7 @@
         <!-- ============================================================== -->
         {:else}
           <div class="group-card about-hero">
-            <img src="/keyplate-icon.svg" alt="" class="about-logo" />
+            <img src="/keyplate-icon.png" alt="" class="about-logo" />
             <div class="about-meta">
               <h2>Keyplate Studio Prepress</h2>
               <p class="muted small">{t("settings_ui.about_tagline")}</p>
@@ -1310,7 +1357,14 @@
                 <strong>{t("settings_ui.about_discord_title")}</strong>
                 <p class="muted small">{t("settings_ui.about_discord_desc")}</p>
               </div>
-              <span class="soon-badge">{t("settings_ui.coming_soon")}</span>
+              <a
+                class="btn secondary sm link-as-btn"
+                href="https://discord.gg/rDDYTrwrCa"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t("settings_ui.about_discord_btn")}
+              </a>
             </div>
 
             <div class="setting-row">
@@ -1332,11 +1386,30 @@
     min-width: 0;
   }
 
-  .prefs-layout {
-    display: grid;
-    grid-template-columns: 224px minmax(0, 1fr);
-    gap: 18px;
-    align-items: start;
+  .prefs-single {
+    width: 100%;
+    max-width: 840px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .mobile-cat-bar {
+    display: none;
+  }
+
+  .mobile-cat-select {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    padding: 10px 12px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
   }
 
   .prefs-nav {
@@ -1879,6 +1952,13 @@
     padding-bottom: 12px;
     border-bottom: 1px solid var(--border);
     font-size: 0.84rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .setting-row > div {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
   }
   .setting-row:last-child {
     padding-bottom: 0;
@@ -1914,6 +1994,16 @@
     appearance: none;
     cursor: pointer;
     transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .tac-pref-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .tac-pref-ctrl input {
+    width: 110px;
+    accent-color: var(--ink);
   }
   .pill-btn:hover:not(.active) {
     border-color: var(--border-strong);
@@ -1959,7 +2049,11 @@
   .no-m { margin: 0; }
 
   .sys-table-wrap {
-    overflow: auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: auto;
     border: 1px solid var(--border);
     border-radius: 9px;
     max-height: 320px;
@@ -2041,25 +2135,20 @@
     flex-shrink: 0;
   }
 
-  @media (max-width: 900px) {
-    .prefs-layout {
-      grid-template-columns: 1fr;
-      gap: 12px;
-    }
-    .prefs-nav {
-      position: static;
-      flex-direction: row;
-      overflow-x: auto;
-      padding: 6px;
-      gap: 4px;
-    }
-    .cat-btn {
-      padding: 7px 11px;
-      flex-shrink: 0;
+  @media (max-width: 820px) {
+    .mobile-cat-bar {
+      display: block;
     }
   }
 
   @media (max-width: 620px) {
+    .group-card {
+      padding: 14px;
+    }
+    .prefs-head-text {
+      min-width: 0;
+      max-width: 100%;
+    }
     .grid-2,
     .mode-cards,
     .diag-grid {

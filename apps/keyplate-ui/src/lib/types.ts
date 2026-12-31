@@ -1,4 +1,7 @@
 export type NavTab = "dashboard" | "print" | "scan" | "maintenance" | "settings";
+export type SettingsCategory = "printers" | "network" | "color" | "system" | "about";
+export type MaintFilter = "all" | "drums" | "developers" | "mechanical";
+export type PrintSubView = "simple" | "sheet" | "impose" | "color" | "hardware";
 
 export interface SupplyInfo {
   index: number;

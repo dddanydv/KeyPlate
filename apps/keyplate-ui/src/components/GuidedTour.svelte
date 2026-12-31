@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { isBasic } from "../lib/experienceProfile.svelte";
   import { t } from "../lib/i18n.svelte";
 
   interface TourStepSpec {
@@ -27,46 +28,49 @@
     onSetDrawer?: (open: boolean) => void;
   } = $props();
 
-  const STEPS: TourStepSpec[] = [
-    {
-      selectors: ['[data-tour="nav"]'],
-      tightChildren: ".nav-btn",
-      needsDrawer: true,
-      titleKey: "tour.s1_title",
-      bodyKey: "tour.s1_body",
-    },
-    {
-      selectors: ['[data-tour="workspace"]'],
-      needsDrawer: false,
-      titleKey: "tour.s2_title",
-      bodyKey: "tour.s2_body",
-    },
-    {
-      selectors: ['[data-tour="nav-print"]'],
-      needsDrawer: true,
-      titleKey: "tour.s3_title",
-      bodyKey: "tour.s3_body",
-    },
-    {
-      selectors: ['[data-tour="account-desktop"]', '[data-tour="account-mobile"]'],
-      needsDrawer: false,
-      titleKey: "tour.s4_title",
-      bodyKey: "tour.s4_body",
-    },
-    {
-      selectors: ['[data-tour="nav-settings"]'],
-      needsDrawer: true,
-      titleKey: "tour.s5_title",
-      bodyKey: "tour.s5_body",
-    },
-  ];
+  const steps = $derived.by((): TourStepSpec[] => {
+    const basic = isBasic();
+    return [
+      {
+        selectors: ['[data-tour="nav"]'],
+        tightChildren: ".nav-btn",
+        needsDrawer: true,
+        titleKey: "tour.s1_title",
+        bodyKey: "tour.s1_body",
+      },
+      {
+        selectors: ['[data-tour="workspace"]'],
+        needsDrawer: false,
+        titleKey: "tour.s2_title",
+        bodyKey: "tour.s2_body",
+      },
+      {
+        selectors: ['[data-tour="nav-print"]'],
+        needsDrawer: true,
+        titleKey: "tour.s3_title",
+        bodyKey: basic ? "tour.s3_body_basic" : "tour.s3_body",
+      },
+      {
+        selectors: ['[data-tour="account-desktop"]', '[data-tour="account-mobile"]'],
+        needsDrawer: false,
+        titleKey: "tour.s4_title",
+        bodyKey: basic ? "tour.s4_body_basic" : "tour.s4_body",
+      },
+      {
+        selectors: ['[data-tour="nav-settings"]'],
+        needsDrawer: true,
+        titleKey: "tour.s5_title",
+        bodyKey: basic ? "tour.s5_body_basic" : "tour.s5_body",
+      },
+    ];
+  });
 
   let stepIndex = $state(0);
   let rect = $state<SpotlightRect | null>(null);
   let vw = $state(1200);
   let vh = $state(800);
 
-  const activeStep = $derived(STEPS[stepIndex] ?? STEPS[0]);
+  const activeStep = $derived(steps[stepIndex] ?? steps[0]);
   const isMobile = $derived(vw <= 820);
 
   function closeTour() {
@@ -165,7 +169,7 @@
   });
 
   function next() {
-    if (stepIndex < STEPS.length - 1) stepIndex += 1;
+    if (stepIndex < steps.length - 1) stepIndex += 1;
     else closeTour();
   }
 
@@ -180,7 +184,7 @@
   }
 
   $effect(() => {
-    const step = STEPS[stepIndex] ?? STEPS[0];
+    const step = steps[stepIndex] ?? steps[0];
     const mobileNow = window.innerWidth <= 820;
 
     if (mobileNow && onSetDrawer) {
@@ -241,7 +245,7 @@
           <i class="c"></i><i class="m"></i><i class="y"></i><i class="k"></i>
         </span>
         <span class="mono tour-counter">
-          {t("tour.step_counter", { current: stepIndex + 1, total: STEPS.length })}
+          {t("tour.step_counter", { current: stepIndex + 1, total: steps.length })}
         </span>
       </div>
       <button type="button" class="tour-skip" onclick={closeTour}>{t("tour.skip")}</button>
@@ -252,7 +256,7 @@
 
     <div class="tour-foot">
       <div class="tour-dots" aria-hidden="true">
-        {#each STEPS as _, idx}
+        {#each steps as _, idx}
           <span class={["tdot", { active: idx === stepIndex, done: idx < stepIndex }]}></span>
         {/each}
       </div>
@@ -264,7 +268,7 @@
           </button>
         {/if}
         <button type="button" class="btn primary sm" onclick={next}>
-          {stepIndex === STEPS.length - 1 ? t("tour.done") : t("tour.next")}
+          {stepIndex === steps.length - 1 ? t("tour.done") : t("tour.next")}
         </button>
       </div>
     </div>

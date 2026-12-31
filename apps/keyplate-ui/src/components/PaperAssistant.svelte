@@ -20,6 +20,7 @@
   let {
     enabled,
     compact = false,
+    basicMode = false,
     familyId,
     weightGsm,
     duplex,
@@ -38,6 +39,7 @@
   }: {
     enabled: boolean;
     compact?: boolean;
+    basicMode?: boolean;
     familyId: PaperFamilyId;
     weightGsm: number;
     duplex: boolean;
@@ -122,31 +124,35 @@
 
 <div class="pa-root">
   <div class="pa-head">
-    <label class="pa-toggle">
-      <input
-        type="checkbox"
-        checked={enabled}
-        onchange={(e) => onToggleEnabled(e.currentTarget.checked)}
-      />
+    {#if basicMode}
       <span class="sec-label">{t("paper_assist.title")}</span>
-      {#if enabled && isModified}
-        <span class="pa-mod mono">{t("paper_assist.modified_tag")}</span>
-      {/if}
-    </label>
+    {:else}
+      <label class="pa-toggle">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onchange={(e) => onToggleEnabled(e.currentTarget.checked)}
+        />
+        <span class="sec-label">{t("paper_assist.title")}</span>
+        {#if enabled && isModified}
+          <span class="pa-mod mono">{t("paper_assist.modified_tag")}</span>
+        {/if}
+      </label>
 
-    <div class="pa-links">
-      {#if enabled && isModified}
-        <button type="button" class="link-btn" disabled={busy} onclick={onReapply}>
-          {t("paper_assist.reset_btn")}
+      <div class="pa-links">
+        {#if enabled && isModified}
+          <button type="button" class="link-btn" disabled={busy} onclick={onReapply}>
+            {t("paper_assist.reset_btn")}
+          </button>
+        {/if}
+        <button type="button" class="link-btn" onclick={() => onOpenGuide("guide")}>
+          {t("paper_assist.catalog_btn")}
         </button>
-      {/if}
-      <button type="button" class="link-btn" onclick={() => onOpenGuide("guide")}>
-        {t("paper_assist.catalog_btn")}
-      </button>
-    </div>
+      </div>
+    {/if}
   </div>
 
-  {#if enabled}
+  {#if enabled || basicMode}
     <div class="form-grid">
       <label class="field">
         <span>{t("paper_assist.type_label")}</span>
@@ -182,7 +188,7 @@
       </label>
     </div>
 
-    {#if !compact && customSlots.length > 0}
+    {#if !compact && !basicMode && customSlots.length > 0}
       <label class="field">
         <span>{t("paper_assist.slot_label")}</span>
         <select
@@ -227,7 +233,7 @@
       </label>
     </div>
 
-    {#if !compact}
+    {#if !compact && !basicMode}
       <div class="pa-meta mono">
         {resolved.weightClass.label} · {activeFamily.iccKind === "coated" ? "FOGRA39" : "FOGRA29"} · TAC {activeFamily.tacPct}%
       </div>

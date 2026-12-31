@@ -5,6 +5,7 @@
   import { getConfig, getPrinterStatus, isTauriRuntime } from "./lib/api";
   import { attachDrawerSwipe } from "./lib/drawerSwipe";
   import { getErrorLog, reportError } from "./lib/errorCenter.svelte";
+  import { isBasic, syncExperienceWithRole } from "./lib/experienceProfile.svelte";
   import { t } from "./lib/i18n.svelte";
   import { takePendingOpenFile } from "./lib/printApi";
   import {
@@ -14,7 +15,15 @@
     type SpoolAuthMeDto,
     type SpoolerConfigDto,
   } from "./lib/spoolerApi";
-  import type { KeyplateConfig, NavTab, PrinterProfile, PrinterTelemetry } from "./lib/types";
+  import type {
+    KeyplateConfig,
+    MaintFilter,
+    NavTab,
+    PrinterProfile,
+    PrinterTelemetry,
+    PrintSubView,
+    SettingsCategory,
+  } from "./lib/types";
   import AccountMenu, { type AccountModalTab } from "./components/AccountMenu.svelte";
   import AccountModal from "./components/AccountModal.svelte";
   import Dashboard from "./components/Dashboard.svelte";
@@ -29,7 +38,19 @@
 
   const ONBOARDING_KEY = "keyplate.onboarding.done";
 
+  interface SidebarSubItem {
+    id: string;
+    label: string;
+    badge?: string | number;
+    dot?: boolean;
+  }
+
   let activeTab = $state<NavTab>("dashboard");
+  let settingsCat = $state<SettingsCategory>("printers");
+  let maintFilter = $state<MaintFilter>("all");
+  let printSubView = $state<PrintSubView>("simple");
+  let expandedGroups = $state<Partial<Record<NavTab, boolean>>>({ settings: false });
+
   let config = $state<KeyplateConfig | null>(null);
   let selectedPrinterId = $state("");
   let telemetry = $state<PrinterTelemetry | null>(null);
@@ -54,6 +75,7 @@
   let wizardOpen = $state(false);
   let tourOpen = $state(false);
   const errorCount = $derived(getErrorLog().length);
+  const basicMode = $derived(isBasic());
 
   let incomingFile = $state<{
     path: string;
@@ -90,6 +112,89 @@
     { id: "settings", label: t("nav.settings") },
   ]);
 
+  const maintSubItems = $derived.by((): SidebarSubItem[] => {
+    const units = (telemetry?.supplies ?? []).filter((s) => s.supply_type !== "Toner");
+    if (units.length === 0) return [];
+    const drums = units.filter((s) => `${s.supply_type} ${s.name}`.toLowerCase().match(/drum|opc|tamburo/));
+    const devs = units.filter((s) => `${s.supply_type} ${s.name}`.toLowerCase().match(/developer|svilupp/));
+    const mech = units.filter((s) => !drums.includes(s) && !devs.includes(s));
+
+    const out: SidebarSubItem[] = [
+      { id: "all", label: t("maintenance_grid.tab_all"), badge: units.length },
+    ];
+    if (drums.length > 0) {
+      out.push({ id: "drums", label: t("maintenance_grid.tab_drums"), badge: drums.length });
+    }
+    if (devs.length > 0) {
+      out.push({ id: "developers", label: t("maintenance_grid.tab_developers"), badge: devs.length });
+    }
+    if (mech.length > 0) {
+      out.push({ id: "mechanical", label: t("maintenance_grid.tab_mechanical"), badge: mech.length });
+    }
+    return out;
+  });
+
+  const printSubItems = $derived.by((): SidebarSubItem[] => {
+    if (basicMode) return [];
+    return [
+      { id: "simple", label: t("print_ctrl.mode_simple") },
+      { id: "sheet", label: t("print_ctrl.tab_sheet") },
+      { id: "impose", label: t("print_ctrl.tab_impose") },
+      { id: "color", label: t("print_ctrl.tab_color") },
+      { id: "hardware", label: t("print_ctrl.tab_hardware") },
+    ];
+  });
+
+  const settingsSubItems = $derived.by((): SidebarSubItem[] => {
+    const all: SidebarSubItem[] = [
+      { id: "printers", label: t("settings_ui.cat_printers"), badge: printers.length },
+      { id: "network", label: t("settings_ui.cat_network"), dot: Boolean(spoolerCfg?.enabled) },
+      { id: "color", label: t("settings_ui.cat_color") },
+      { id: "system", label: t("settings_ui.cat_system") },
+      { id: "about", label: t("settings_ui.cat_about") },
+    ];
+    return basicMode ? all.filter((item) => item.id !== "color") : all;
+  });
+
+  function subItemsFor(tab: NavTab): SidebarSubItem[] {
+    if (tab === "settings") return settingsSubItems;
+    if (tab === "print") return printSubItems;
+    if (tab === "maintenance") return maintSubItems;
+    return [];
+  }
+
+  function isSubActive(tab: NavTab, subId: string): boolean {
+    if (activeTab !== tab) return false;
+    if (tab === "settings") return settingsCat === subId;
+    if (tab === "print") return printSubView === subId;
+    if (tab === "maintenance") return maintFilter === subId;
+    return false;
+  }
+
+  function toggleGroup(tab: NavTab, e: MouseEvent) {
+    e.stopPropagation();
+    expandedGroups = { ...expandedGroups, [tab]: !expandedGroups[tab] };
+  }
+
+  function goSubItem(tab: NavTab, subId: string) {
+    const leavingSettings = activeTab === "settings" && tab !== "settings";
+    if (tab === "settings") settingsCat = subId as SettingsCategory;
+    else if (tab === "print") printSubView = subId as PrintSubView;
+    else if (tab === "maintenance") maintFilter = subId as MaintFilter;
+    activeTab = tab;
+    expandedGroups = { ...expandedGroups, [tab]: true };
+    drawerOpen = false;
+    if (leavingSettings) {
+      refreshAccountState(true);
+    }
+  }
+
+  $effect(() => {
+    if (basicMode && settingsCat === "color") {
+      settingsCat = "printers";
+    }
+  });
+
   const splashStatus = $derived(
     bootStage === "config"
       ? t("loader.loading_config")
@@ -102,6 +207,19 @@
     navItems.find((n) => n.id === activeTab)?.label ?? "Keyplate"
   );
 
+  const activeSubLabel = $derived.by(() => {
+    if (activeTab === "settings") {
+      return settingsSubItems.find((s) => s.id === settingsCat)?.label ?? "";
+    }
+    if (activeTab === "maintenance" && maintFilter !== "all") {
+      return maintSubItems.find((s) => s.id === maintFilter)?.label ?? "";
+    }
+    if (activeTab === "print" && !basicMode && printSubView !== "simple") {
+      return printSubItems.find((s) => s.id === printSubView)?.label ?? "";
+    }
+    return "";
+  });
+
   async function refreshAccountState(bumpDashboard = false) {
     try {
       const sp = await getSpoolerConfig();
@@ -113,6 +231,7 @@
         try {
           authMe = await spoolerAuthMe(sp.url, sp.token);
           authRequired = false;
+          syncExperienceWithRole(authMe?.user?.role);
         } catch (e) {
           authMe = null;
           authRequired = String(e).includes("401");
@@ -169,7 +288,20 @@
 
   function goTab(tab: NavTab) {
     const leavingSettings = activeTab === "settings" && tab !== "settings";
+    const hasSubs = subItemsFor(tab).length > 0;
+    const sameTab = activeTab === tab;
+
+    if (sameTab && hasSubs) {
+      expandedGroups = { ...expandedGroups, [tab]: !expandedGroups[tab] };
+      return;
+    }
+
     activeTab = tab;
+    if (hasSubs) {
+      expandedGroups = { [tab]: true };
+    } else {
+      expandedGroups = {};
+    }
     drawerOpen = false;
     if (leavingSettings) {
       refreshAccountState(true);
@@ -353,7 +485,7 @@
       accountSwitchMode = false;
     }}
     onAuthChanged={() => refreshAccountState(true)}
-    onGoSettings={() => goTab("settings")}
+    onGoSettings={() => goSubItem("settings", "network")}
   />
 {/if}
 
@@ -377,10 +509,10 @@
     </button>
 
     <div class="mobile-title">
-      <img src="/keyplate-icon.svg" alt="" class="mobile-logo-img" />
+      <img src="/keyplate-icon.png" alt="" class="mobile-logo-img" />
       <span class="mobile-brand">Keyplate</span>
       <span class="mobile-sep">/</span>
-      <span class="mobile-tab">{activeTabLabel}</span>
+      <span class="mobile-tab">{activeSubLabel || activeTabLabel}</span>
     </div>
 
     <div class="mobile-right" data-tour="account-mobile">
@@ -422,7 +554,7 @@
     <div class="brand-row">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <img src="/keyplate-icon.svg" alt="" class="brand-logo-img" />
+          <img src="/keyplate-icon.png" alt="" class="brand-logo-img" />
         </div>
         <div>
           <span class="brand-name">Keyplate</span>
@@ -442,14 +574,82 @@
 
     <nav class="nav" data-tour="nav" aria-label={t("app.main_menu")}>
       {#each navItems as item}
-        <button
-          type="button"
-          data-tour={`nav-${item.id}`}
-          class={["nav-btn", { active: activeTab === item.id }]}
-          onclick={() => goTab(item.id)}
-        >
-          {item.label}
-        </button>
+        {@const subs = subItemsFor(item.id)}
+        {@const isExpanded = Boolean(expandedGroups[item.id])}
+        <div class="nav-group">
+          <div class="nav-row">
+            <button
+              type="button"
+              data-tour={`nav-${item.id}`}
+              class={["nav-btn", { active: activeTab === item.id, "has-sub": subs.length > 0 }]}
+              onclick={() => goTab(item.id)}
+            >
+              <span class="nav-ico" aria-hidden="true">
+                {#if item.id === "dashboard"}
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round">
+                    <rect x="3" y="3" width="6" height="6" rx="1.4" />
+                    <rect x="11" y="3" width="6" height="6" rx="1.4" />
+                    <rect x="3" y="11" width="6" height="6" rx="1.4" />
+                    <rect x="11" y="11" width="6" height="6" rx="1.4" />
+                  </svg>
+                {:else if item.id === "print"}
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round">
+                    <path d="M5.5 7V3.5h9V7M5.5 14H4a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 4 7h12a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 16 14h-1.5" />
+                    <rect x="5.5" y="11.5" width="9" height="5" rx="0.9" />
+                  </svg>
+                {:else if item.id === "scan"}
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 6.5V5a1.5 1.5 0 0 1 1.5-1.5H7M13 3.5h1.5A1.5 1.5 0 0 1 16 5v1.5M16 13.5V15a1.5 1.5 0 0 1-1.5 1.5H13M7 16.5H5.5A1.5 1.5 0 0 1 4 15v-1.5" />
+                    <line x1="3" y1="10" x2="17" y2="10" />
+                  </svg>
+                {:else if item.id === "maintenance"}
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 10h3.2l1.8-4.5 3.4 9 1.8-4.5H17" />
+                  </svg>
+                {:else}
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+                    <circle cx="10" cy="10" r="2.6" />
+                    <path d="M10 3v2M10 15v2M3 10h2M15 10h2M5.1 5.1l1.4 1.4M13.5 13.5l1.4 1.4M14.9 5.1l-1.4 1.4M6.5 13.5l-1.4 1.4" />
+                  </svg>
+                {/if}
+              </span>
+              <span class="nav-label">{item.label}</span>
+            </button>
+
+            {#if subs.length > 0}
+              <button
+                type="button"
+                class={["nav-chev", { open: isExpanded }]}
+                aria-label={item.label}
+                aria-expanded={isExpanded}
+                onclick={(e) => toggleGroup(item.id, e)}
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M4.5 6.2 8 9.8l3.5-3.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            {/if}
+          </div>
+
+          {#if subs.length > 0 && isExpanded}
+            <div class="nav-sublist">
+              {#each subs as sub (sub.id)}
+                <button
+                  type="button"
+                  class={["nav-subbtn", { active: isSubActive(item.id, sub.id) }]}
+                  onclick={() => goSubItem(item.id, sub.id)}
+                >
+                  <span class="nav-sublabel">{sub.label}</span>
+                  {#if sub.badge !== undefined}
+                    <span class="nav-subbadge mono">{sub.badge}</span>
+                  {:else if sub.dot}
+                    <i class="nav-subdot" aria-hidden="true"></i>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
       {/each}
     </nav>
 
@@ -457,16 +657,43 @@
       <div class="conn-row">
         <span class={["dot", { ok: !!telemetry && !error, err: !telemetry && !!error }]}></span>
         <div class="conn-meta">
-          <div class="conn-status">
-            {telemetry && !error
-              ? t("app.status_connected")
-              : loading
-                ? t("app.status_connecting")
-                : t("app.status_disconnected")}
+          <div class="conn-head">
+            <span class="conn-status">
+              {telemetry && !error
+                ? t("app.status_connected")
+                : loading
+                  ? t("app.status_connecting")
+                  : t("app.status_disconnected")}
+            </span>
+            <button
+              type="button"
+              class={["sidebar-refresh", { spinning: loading }]}
+              disabled={loading || !activePrinter}
+              title={t("dashboard.refresh_snmp_title")}
+              aria-label={t("dashboard.refresh_snmp_title")}
+              onclick={() => refreshFor(activePrinter)}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M13 8a5 5 0 1 1-1.4-3.5M13 3.2v2.4h-2.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
-          <div class="conn-printer" title={activePrinter?.name ?? ""}>
-            {activePrinter?.name ?? t("app.no_printer")}
-          </div>
+          {#if printers.length > 1}
+            <select
+              class="sidebar-printer-select"
+              aria-label={t("dashboard.active_printer_aria")}
+              value={selectedPrinterId}
+              onchange={(e) => handleSelectPrinter(e.currentTarget.value)}
+            >
+              {#each printers as p (p.id)}
+                <option value={p.id}>{p.name}</option>
+              {/each}
+            </select>
+          {:else}
+            <div class="conn-printer" title={activePrinter?.name ?? ""}>
+              {activePrinter?.name ?? t("app.no_printer")}
+            </div>
+          {/if}
           <div class="conn-ip mono">{activePrinter?.ip ?? "—"}</div>
         </div>
       </div>
@@ -477,13 +704,23 @@
   </aside>
 
   <div class="main-col">
+    <div class="cmyk-hairline" aria-hidden="true">
+      <i class="c"></i><i class="m"></i><i class="y"></i><i class="k"></i>
+    </div>
     <header class="desktop-topbar">
       <div class="desktop-topbar-left">
         <span class="desktop-tab-title">{activeTabLabel}</span>
+        {#if activeSubLabel}
+          <span class="desktop-crumb-sep">/</span>
+          <span class="desktop-sub-title">{activeSubLabel}</span>
+        {/if}
         {#if spoolerCfg?.enabled}
           <span class="top-mode-tag mono">{t("mode.spooler")}</span>
         {:else}
           <span class="top-mode-tag mono">{t("mode.standalone")}</span>
+        {/if}
+        {#if basicMode}
+          <span class="top-mode-tag">{t("experience.basic_short")}</span>
         {/if}
       </div>
 
@@ -516,7 +753,7 @@
             onRefresh={() => refreshFor(activePrinter)}
             onGoPrint={() => goTab("print")}
             onGoScan={() => goTab("scan")}
-            onGoSettings={() => goTab("settings")}
+            onGoSettings={() => goSubItem("settings", "network")}
             onOpenSpoolJob={(localPath, job) => {
               incomingFile = {
                 path: localPath,
@@ -529,10 +766,10 @@
           />
         {/key}
       {:else if activeTab === "maintenance"}
-        <Maintenance {telemetry} />
+        <Maintenance {telemetry} bind:activeFilter={maintFilter} />
       {:else if activeTab === "print"}
         {#key activePrinter?.id}
-          <PrintView printer={activePrinter} {incomingFile} />
+          <PrintView printer={activePrinter} {incomingFile} bind:activeSubView={printSubView} />
         {/key}
       {:else if activeTab === "scan"}
         {#key activePrinter?.id}
@@ -542,8 +779,11 @@
         <SettingsView
           {config}
           {selectedPrinterId}
+          bind:activeCat={settingsCat}
           onSelectPrinter={handleSelectPrinter}
           onConfigUpdated={handleConfigUpdated}
+          onOpenWizard={() => (wizardOpen = true)}
+          onOpenTour={startGuidedTour}
         />
       {/if}
     </main>

@@ -19,6 +19,7 @@
     tacWarnPct,
     pdfPage,
     pdfMode,
+    basicMode = false,
     vdpActive = false,
     vdpHasPos2 = false,
     vdpHasPerf = false,
@@ -36,6 +37,7 @@
     tacWarnPct: number;
     pdfPage: number;
     pdfMode: PdfModeKey;
+    basicMode?: boolean;
     vdpActive?: boolean;
     vdpHasPos2?: boolean;
     vdpHasPerf?: boolean;
@@ -355,7 +357,64 @@
 <div class="vp-shell">
   <!-- Barra superiore singola e compatta -->
   <div class="vp-toolbar">
-    {#if canRenderVisual}
+    {#if canRenderVisual && basicMode}
+      <span class="vp-title-label">{t("proof.title_preview")}</span>
+      <div class="vp-controls">
+        <div class="vp-zoom" title={t("proof.zoom_title")}>
+          <button
+            type="button"
+            class="vp-page-btn"
+            aria-label={t("proof.zoom_out_aria")}
+            disabled={zoomPct <= 75}
+            onclick={() => stepZoom(-25)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            class="vp-zoom-val mono"
+            title={t("proof.zoom_reset_title")}
+            onclick={() => (zoomPct = 100)}
+          >
+            {zoomPct}%
+          </button>
+          <button
+            type="button"
+            class="vp-page-btn"
+            aria-label={t("proof.zoom_in_aria")}
+            disabled={zoomPct >= 300}
+            onclick={() => stepZoom(25)}
+          >
+            +
+          </button>
+        </div>
+
+        {#if totalPdfPages > 1}
+          <span class="vp-div" aria-hidden="true"></span>
+          <div class="vp-pager">
+            <button
+              type="button"
+              class="vp-page-btn"
+              aria-label={t("proof.prev_page_aria")}
+              disabled={pdfPage <= 1 || loading}
+              onclick={() => onChangePdfPage(Math.max(1, pdfPage - 1))}
+            >
+              ‹
+            </button>
+            <span class="mono vp-page-num">{pdfPage} / {totalPdfPages}</span>
+            <button
+              type="button"
+              class="vp-page-btn"
+              aria-label={t("proof.next_page_aria")}
+              disabled={pdfPage >= totalPdfPages || loading}
+              onclick={() => onChangePdfPage(Math.min(totalPdfPages, pdfPage + 1))}
+            >
+              ›
+            </button>
+          </div>
+        {/if}
+      </div>
+    {:else if canRenderVisual}
       <div class="vp-controls">
         <div class="vp-seg">
           {#each mainModes as m}
@@ -455,7 +514,7 @@
     {/if}
   </div>
 
-  {#if vdpActive && canRenderVisual}
+  {#if !basicMode && vdpActive && canRenderVisual}
     <div class="vp-vdp-bar">
       <span class="muted">{t("proof.vdp_prompt")}</span>
       <div class="vp-seg">
@@ -718,7 +777,7 @@
     </div>
   {/if}
 
-  {#if viewMode === "tac_alert" && canRenderVisual}
+  {#if !basicMode && viewMode === "tac_alert" && canRenderVisual}
     <div class="vp-strip tac tac-heatbar">
       <div class="tac-legend">
         <span class="tac-key"><i class="sw-amber"></i>{t("preflight.tac_legend_approach")}</span>
@@ -757,7 +816,7 @@
     </div>
   {/if}
 
-  {#if pdfChecks.length > 0}
+  {#if !basicMode && pdfChecks.length > 0}
     <div class="vp-strip pf-bar">
       <span class="pf-title">{t("preflight.title")}</span>
       <div class="pf-chips">
@@ -787,7 +846,7 @@
           <span class="sep">·</span>
           <span>{proof.geometry.cols}×{proof.geometry.rows} ({proof.geometry.cols * proof.geometry.rows}/f)</span>
         {/if}
-        {#if proof.geometry.trim_w_mm > 0}
+        {#if !basicMode && proof.geometry.trim_w_mm > 0}
           <span class="sep">·</span>
           <span>
             {t("proof.status_trim")} {proof.geometry.trim_w_mm.toFixed(1)}×{proof.geometry.trim_h_mm.toFixed(1)}
@@ -799,7 +858,7 @@
           <span class={{ "low-dpi": proof.effective_dpi < 180 }}>
             {Math.round(proof.effective_dpi)} DPI
           </span>
-        {:else if fileInfo?.kind === "pdf"}
+        {:else if !basicMode && fileInfo?.kind === "pdf"}
           <span class="sep">·</span>
           <span>{pdfMode === "rip" ? "RIP ICC" : "PJL"}</span>
         {/if}
@@ -812,21 +871,23 @@
         {/if}
       </div>
 
-      <div class="vp-stat-right">
-        <span class="ink-dot"><i style:background="#0694c6"></i>{proof.stats.avg_c_pct.toFixed(0)}%</span>
-        <span class="ink-dot"><i style:background="#c81e6b"></i>{proof.stats.avg_m_pct.toFixed(0)}%</span>
-        <span class="ink-dot"><i style:background="#c99700"></i>{proof.stats.avg_y_pct.toFixed(0)}%</span>
-        <span class="ink-dot"><i style:background="#1e293b"></i>{proof.stats.avg_k_pct.toFixed(0)}%</span>
-        <span class="sep">|</span>
-        <button
-          type="button"
-          class={["tac-stat-btn mono", { "warn-text": proof.stats.max_tac_pct > tacWarnPct + 1 }]}
-          title={t("tac_guide.open_title")}
-          onclick={() => (tacGuideOpen = true)}
-        >
-          TAC {proof.stats.max_tac_pct.toFixed(0)}% ?
-        </button>
-      </div>
+      {#if !basicMode}
+        <div class="vp-stat-right">
+          <span class="ink-dot"><i style:background="#0694c6"></i>{proof.stats.avg_c_pct.toFixed(0)}%</span>
+          <span class="ink-dot"><i style:background="#c81e6b"></i>{proof.stats.avg_m_pct.toFixed(0)}%</span>
+          <span class="ink-dot"><i style:background="#c99700"></i>{proof.stats.avg_y_pct.toFixed(0)}%</span>
+          <span class="ink-dot"><i style:background="#1e293b"></i>{proof.stats.avg_k_pct.toFixed(0)}%</span>
+          <span class="sep">|</span>
+          <button
+            type="button"
+            class={["tac-stat-btn mono", { "warn-text": proof.stats.max_tac_pct > tacWarnPct + 1 }]}
+            title={t("tac_guide.open_title")}
+            onclick={() => (tacGuideOpen = true)}
+          >
+            TAC {proof.stats.max_tac_pct.toFixed(0)}% ?
+          </button>
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
