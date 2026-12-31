@@ -1,0 +1,45 @@
+name: Printer Hardware Profile (YAML)
+description: Request or submit a new printer profile for the Keyplate YAML catalog
+title: "[Printer Profile]: "
+labels: ["printer-profile", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help us expand Keyplate's open hardware catalog (`printers/*.yaml`)!
+        *(Puoi compilare questo modulo anche in italiano.)*
+
+  - type: input
+    id: brand_model
+    attributes:
+      label: Manufacturer & Model
+      placeholder: "e.g. Brother HL-L8360CDW / HP Color LaserJet Pro M454"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: protocols
+    attributes:
+      label: Supported Protocols
+      options:
+        - label: TCP RAW 9100 (PostScript / PDF / PCL)
+        - label: IPP / IPP Everywhere / AirPrint
+        - label: SNMP v1/v2c Telemetry
+        - label: eSCL (AirScan) / WSD-Scan
+
+  - type: input
+    id: paper_specs
+    attributes:
+      label: Max Paper Size & Weight Range
+      placeholder: "e.g. A3 / SRA3, 60-300 gsm, Duplex supported"
+    validations:
+      required: false
+
+  - type: textarea
+    id: probe_output
+    attributes:
+      label: ipp-probe Output, PPD Details, or Draft YAML
+      description: Paste any output from `ipp-probe`, supported media types/trays, or a draft YAML profile.
+      render: yaml
+    validations:
+      required: false

@@ -1,0 +1,41 @@
+name: Feature Request
+description: Suggest a new feature or improvement for Keyplate (English or Italian welcome)
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea for Keyplate? Check `ROADMAP.md` first to see if it is already planned.
+        *(Puoi scrivere la proposta anche in italiano.)*
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Prepress / Color / ICC / Imposition
+        - Network Spooler / Virtual IPP
+        - Scanner (eSCL / WSD)
+        - Mobile / Android / PWA
+        - Maintenance / SNMP Telemetry
+        - UI / Localization
+        - Packaging / Installer
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow problem are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this feature working.
+    validations:
+      required: true

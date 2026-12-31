@@ -1,33 +1,35 @@
 # Contributing to Keyplate
 
-Thank you for helping make Keyplate work seamlessly across more printers and languages!
+Thank you for your interest in contributing to **Keyplate**! Contributions of all kinds are welcome — code, printer YAML hardware profiles, UI translations, bug reports, and documentation. *(You are welcome to open issues and discussions in either English or Italian.)*
 
-## 1. Adding a Printer Profile (`printers/*.yaml`)
-You do **not** need to touch Rust or Svelte code to add support for a printer model:
-1. Copy an existing profile in `printers/` (for example `printers/generic-postscript.yaml`).
-2. Fill in `id`, `vendor`, `family`, `models`, `match_patterns`, `protocols` (`raw_port`, `languages`, `pdf_direct`, `scanner`) and `capabilities`.
-3. Set `status: "community"` for newly submitted profiles (maintainers promote tested profiles to `verified`).
-4. Validate against `printers/_schema.json`:
+## Ways to Contribute
+
+### 1. Add a Printer Hardware Profile (`printers/*.yaml`)
+1. Copy an existing profile in `printers/` as a starting template.
+2. Fill in paper sizes, weight limits, transport protocols (`RAW` / `IPP`), and SNMP details if verified.
+3. Validate the catalog before opening a PR:
 ```bash
 npm --prefix apps/keyplate-ui run check:printers
 ```
 
-> **Note on PPD files:** Do not commit proprietary manufacturer `.ppd` files unless their license allows GPLv3 redistribution. Document the official driver link in `ppd.notes` or configure the printer for **IPP Everywhere (driverless)**.
-
-## 2. Adding or Updating Translations (`locales/*.yaml`)
-1. Copy `locales/en.yaml` to `locales/<lang>.yaml` and update `_meta`.
-2. Keep all placeholder variables (`{count}`, `{user}`, `{dpi}`, etc.) intact.
-3. Validate key parity across all locales:
+### 2. Add or Improve a Translation (`locales/*.yaml`)
+1. Edit an existing locale file or create a new one in `locales/` (e.g. `de.yaml`, `fr.yaml`, `es.yaml`).
+2. Validate key parity across all locales:
 ```bash
 npm --prefix apps/keyplate-ui run check:locales
 ```
 
-## 3. Code Changes (Rust / Svelte)
-Before opening a Pull Request, please run:
+### 3. Code Contributions (Rust / Tauri / Svelte 5)
+1. Fork the repository and create a descriptive branch (`feat/...`, `fix/...`, `docs/...`).
+2. Run the full verification suite locally before pushing:
 ```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets
 npm --prefix apps/keyplate-ui run check:locales
 npm --prefix apps/keyplate-ui run check:printers
 npm --prefix apps/keyplate-ui run build
+cargo clippy --workspace --all-targets
+cargo test --workspace
 ```
+3. Open a Pull Request using the PR template.
+
+## Community Standards
+Please follow our [Code of Conduct](CODE_OF_CONDUCT.md) in all interactions.

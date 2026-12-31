@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Q&A & Ideas)
+    url: https://github.com/dddanydv/KeyPlate/discussions
+    about: Ask questions, share setups, or discuss ideas before opening an issue.
+  - name: Keyplate Discord Community
+    url: https://discord.gg/YOUR_INVITE_CODE
+    about: Chat live with the community, troubleshoot LAN/Proxmox setups, and test printer profiles.

@@ -1,0 +1,80 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Keyplate (English or Italian welcome)
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill in the fields below so we can reproduce and fix it quickly.
+        *(Puoi scrivere la segnalazione anche in italiano.)*
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows (x64)
+        - Windows (ARM64)
+        - macOS (Apple Silicon)
+        - Linux (AppImage / RPM / Source)
+        - Android (APK)
+        - Self-Hosted Spooler (Linux / Proxmox / Docker)
+        - Web UI / PWA
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Keyplate Version
+      placeholder: "e.g. v1.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Operating Mode
+      options:
+        - Standalone (direct to printer)
+        - Shared LAN Spooler
+        - Virtual IPP Hold Queue
+    validations:
+      required: true
+
+  - type: input
+    id: printer
+    attributes:
+      label: Printer / Scanner Model (if applicable)
+      placeholder: "e.g. Konica Minolta bizhub C224e (TCP RAW 9100 / IPP)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Print -> Prepress
+        2. Load a PDF file
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Screenshots
+      description: Paste any terminal/spooler logs or drag-and-drop screenshots (please redact private IPs/serial numbers if needed).
+      render: shell
+    validations:
+      required: false
