@@ -37,9 +37,9 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
   - [x] **Windows**: automated 1-click `Add-Printer` + `Microsoft IPP Class Driver` (with Windows 11 `-IppURL` fallback)
   - [x] **macOS & Linux**: automated CUPS driverless queue via `lpadmin -m everywhere`
   - [x] **Android & Zero-Config LAN**: RFC 6762/6763 mDNS / DNS-SD (`_ipp._tcp`, `_universal._sub._ipp._tcp`, `rp=ipp/print`) responder built into `keyplate-spooler` + guided mobile setup
-- [ ] **Step 4b — Branded Desktop Installer & Animated First-Run Setup**
-  - [ ] Custom branded Windows NSIS installer (high-res Keyplate visuals, optional desktop shortcut, file associations, and Virtual IPP hook) & polished macOS DMG layout
-  - [ ] Enhanced animated first-run desktop onboarding (WelcomeWizard) with live Basic vs Expert preview and smooth typographic CMYK transitions
+- [x] **Step 4b — Branded Desktop Installer & Animated First-Run Setup**
+  - [x] Custom branded Windows NSIS installer (`nsis-sidebar.bmp`, `nsis-header.bmp`, EN/IT selector, per-user/per-machine mode, LZMA) & polished macOS DMG drag-to-Applications layout
+  - [x] Enhanced split-stage animated desktop onboarding (`WelcomeWizard`) with interactive Basic vs Expert live UI preview, animated network topology, and integrated Virtual IPP setup
 - [ ] **Step 5 — Local Notifications & Printer Catalog Expansion**
   - [ ] Desktop & Android alerts for completed jobs, print/SNMP errors, and incoming Hold Queue documents
   - [ ] Community YAML hardware profiles (`printers/*.yaml`) for Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox, and Kyocera ECOSYS

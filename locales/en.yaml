@@ -554,6 +554,17 @@ wizard:
   scan_lan_busy: "Scanning…"
   scan_lan_none: "No printer detected on the local network."
   ready_summary: "Active setup: {profile} · {mode}"
+  rail_summary_label: "Current setup"
+  preview_label: "Live workspace preview"
+  preview_basic_caption: "Clean Quick Print view — paper, copies & direct print"
+  preview_expert_caption: "Full Prepress Studio — CMYK plates, TAC, imposition & PPD"
+  topo_device: "This device"
+  topo_devices: "PC / Mac / Mobile"
+  topo_printer: "Printer (9100 / IPP)"
+  topo_spooler: "Keyplate Spooler"
+  ipp_install_opt: "Also install Virtual IPP Hold Queue on this computer ({os})"
+  ipp_install_ok: "Virtual IPP printer installed ({name})."
+  ipp_install_warn: "Spooler saved; Virtual IPP needs admin rights (you can retry in Settings)."
 
 errors:
   details_btn: "Details"

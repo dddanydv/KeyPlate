@@ -37,9 +37,9 @@ Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1
   - [x] **Windows**: creazione automatica 1-clic via `Add-Printer` + `Microsoft IPP Class Driver` (con fallback `-IppURL` per Windows 11)
   - [x] **macOS & Linux**: configurazione automatica CUPS driverless via `lpadmin -m everywhere`
   - [x] **Android & Discovery LAN**: responder mDNS / DNS-SD RFC 6762/6763 (`_ipp._tcp`, `_universal._sub._ipp._tcp`, `rp=ipp/print`) integrato in `keyplate-spooler` + guida mobile
-- [ ] **Step 4b — Installer Desktop Personalizzato & Setup Animato**
-  - [ ] Installer Windows NSIS brandizzato Keyplate (grafica dedicata ad alta definizione, opzione icona Desktop, associazioni file e aggancio Stampante Virtuale IPP) e layout DMG curato su macOS
-  - [ ] Setup iniziale desktop animato (WelcomeWizard) con anteprima interattiva Base vs Esperto e transizioni tipografiche CMYK fluide
+- [x] **Step 4b — Installer Desktop Personalizzato & Setup Animato**
+  - [x] Installer Windows NSIS brandizzato Keyplate (`nsis-sidebar.bmp`, `nsis-header.bmp`, selettore lingua EN/IT, installazione utente/macchina, LZMA) e layout DMG curato su macOS
+  - [x] Setup iniziale desktop animato a due colonne (`WelcomeWizard`) con anteprima UI live Base vs Esperto, topologia di rete animata e installazione Stampante Virtuale IPP integrata
 - [ ] **Step 5 — Notifiche Locali & Catalogo Stampanti**
   - [ ] Avvisi su Desktop e Android per job completati, errori stampa/SNMP e nuovi documenti in Hold Queue
   - [ ] Profili hardware community (`printers/*.yaml`) per Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox e Kyocera ECOSYS

@@ -554,6 +554,17 @@ wizard:
   scan_lan_busy: "Ricerca…"
   scan_lan_none: "Nessuna stampante trovata nella rete locale."
   ready_summary: "Configurazione attiva: {profile} · {mode}"
+  rail_summary_label: "Configurazione attiva"
+  preview_label: "Anteprima interfaccia live"
+  preview_basic_caption: "Stampa Rapida pulita — carta, copie e stampa diretta"
+  preview_expert_caption: "Studio Prepress completo — lastre CMYK, TAC, imposizione e PPD"
+  topo_device: "Questo dispositivo"
+  topo_devices: "PC / Mac / Mobile"
+  topo_printer: "Stampante (9100 / IPP)"
+  topo_spooler: "Keyplate Spooler"
+  ipp_install_opt: "Installa anche la Stampante Virtuale IPP su questo computer ({os})"
+  ipp_install_ok: "Stampante Virtuale IPP installata ({name})."
+  ipp_install_warn: "Spooler salvato; la stampante IPP richiede privilegi admin (riprova in Impostazioni)."
 
 errors:
   details_btn: "Dettagli"

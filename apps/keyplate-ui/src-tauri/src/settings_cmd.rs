@@ -598,7 +598,9 @@ pub async fn install_virtual_ipp_printer(
     ipp_url: String,
 ) -> Result<VirtualIppInstallResultDto, String> {
     let clean_name = sanitize_queue_display_name(&queue_name);
+    #[allow(unused_variables)]
     let http_url = normalize_ipp_endpoint_url(&ipp_url, true)?;
+    #[allow(unused_variables)]
     let ipp_proto_url = normalize_ipp_endpoint_url(&ipp_url, false)?;
 
     #[cfg(target_os = "windows")]
