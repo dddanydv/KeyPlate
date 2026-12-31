@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "canon/i-sensys-mf-lbp"
+vendor: "Canon"
+family: "i-SENSYS / imageCLASS LBP66x / LBP67x / MF74x / MF75x"
+models:
+  - "i-SENSYS LBP663Cdw"
+  - "i-SENSYS LBP673Cdw"
+  - "i-SENSYS MF742Cdw"
+  - "i-SENSYS MF744Cdw"
+  - "i-SENSYS MF752Cdw"
+  - "i-SENSYS MF754Cdw"
+match_patterns:
+  - "lbp66"
+  - "lbp67"
+  - "mf74"
+  - "mf75"
+  - "i-sensys"
+status: "community"
+controller: "Canon PS3 / IPP Everywhere"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "UFRII"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "A4"
+  min_gsm: 60
+  max_gsm: 200
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "PLAIN"
+    heavy1: "HEAVY1"
+    heavy2: "HEAVY2"
+    coated: "COATED"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.1602"
+  counters: {}
+ppd:
+  notes: "Use the Canon Linux/macOS PS PPD on PostScript-equipped models, or switch protocol to IPP Everywhere for UFRII-only units."
+quirks:
+  notes:
+    - "Some entry i-SENSYS trims ship with UFRII only; IPP Everywhere driverless mode works out of the box on those."

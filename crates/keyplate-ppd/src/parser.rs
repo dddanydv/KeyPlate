@@ -28,6 +28,7 @@ pub fn parse_ppd_bytes(bytes: &[u8]) -> Result<PpdDocument, PpdError> {
 }
 
 pub fn parse_ppd_str(content: &str) -> Result<PpdDocument, PpdError> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let mut doc = PpdDocument::default();
     let mut has_ppd_header = false;
     let mut current_group: Option<String> = None;

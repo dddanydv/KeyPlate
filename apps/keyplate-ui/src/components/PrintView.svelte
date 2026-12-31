@@ -4,6 +4,7 @@
   import { t } from "../lib/i18n.svelte";
   import { getDefaultPaperForStandard, PAPER_SIZE_SPECS } from "../lib/paperStandards.svelte";
   import { isBasic } from "../lib/experienceProfile.svelte";
+  import { notifyLocal } from "../lib/notifications.svelte";
   import { getDefaultTacWarnPct } from "../lib/prepressPrefs.svelte";
   import type { PrinterProfile, PrintSubView } from "../lib/types";
   import {
@@ -1267,8 +1268,28 @@ async function handlePrintCalibrationSheet() {
           spool_paper_label: jobTicket[0]?.text ?? form.paper.toUpperCase(),
           spool_engine_label: jobTicket[1]?.text ?? "",
         });
+        if (mode === "print" && execResult) {
+          void notifyLocal(
+            "job_completed",
+            t("notifications.job_sent_title"),
+            t("notifications.job_sent_body", {
+              file: fileInfo.file_name,
+              printer: execResult.printer_name,
+            }),
+            `direct:${fileInfo.file_name}:${Date.now()}`
+          );
+        }
       } catch (e) {
       execError = reportError("Print", e).summary;
+      void notifyLocal(
+        "job_error",
+        t("notifications.job_error_title"),
+        t("notifications.job_error_body", {
+          file: fileInfo.file_name,
+          error: execError,
+        }),
+        `direct-err:${fileInfo.file_name}`
+      );
     } finally {
       execBusy = false;
     }

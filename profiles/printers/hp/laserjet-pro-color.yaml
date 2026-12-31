@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "hp/laserjet-pro-color"
+vendor: "HP"
+family: "Color LaserJet Pro M454 / M479 / 4202 / 4302"
+models:
+  - "Color LaserJet Pro M454dn"
+  - "Color LaserJet Pro M454dw"
+  - "Color LaserJet Pro MFP M479fdw"
+  - "Color LaserJet Pro 4202dn"
+  - "Color LaserJet Pro 4202dw"
+  - "Color LaserJet Pro MFP 4302fdw"
+match_patterns:
+  - "color laserjet pro"
+  - "m454"
+  - "m479"
+  - "4202"
+  - "4302"
+status: "community"
+controller: "HP PostScript Level 3 Emulation / IPP Everywhere"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "A4"
+  min_gsm: 60
+  max_gsm: 200
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "PLAIN"
+    heavy: "HEAVY"
+    glossy: "GLOSSY"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.11"
+  counters: {}
+ppd:
+  notes: "Works both with HPLIP PostScript PPD over RAW 9100 and driverless via IPP Everywhere (/ipp/print)."
+quirks:
+  notes:
+    - "Enable SNMPv1/v2c read-only in HP Embedded Web Server (Network -> SNMP) to display live toner levels."

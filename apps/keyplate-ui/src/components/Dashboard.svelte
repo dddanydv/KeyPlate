@@ -9,6 +9,7 @@
     translateTrayStatus,
     trayFillPercent,
   } from "../lib/formatters";
+  import { notifyLocal } from "../lib/notifications.svelte";
   import { getJobHistory, type JobRecordDto } from "../lib/settingsApi";
   import {
     getSpoolerConfig,
@@ -86,6 +87,49 @@
   let queueTab = $state<QueueTab>("all");
   let selectedIds = $state<string[]>([]);
   let lastBatchSeq = 0;
+  let jobsBaselineReady = false;
+  let knownJobStates = new Map<string, SpoolJobStatus>();
+
+  function applyJobsSnapshot(nextList: SpoolJobDto[]) {
+    if (jobsBaselineReady) {
+      for (const j of nextList) {
+        const prev = knownJobStates.get(j.id);
+        if (!prev && j.status === "hold") {
+          void notifyLocal(
+            "new_hold",
+            t("notifications.new_hold_title"),
+            t("notifications.new_hold_body", { file: j.file_name, origin: j.origin || "LAN" }),
+            `hold:${j.id}`
+          );
+        } else if (prev && prev !== "printed" && j.status === "printed") {
+          void notifyLocal(
+            "job_completed",
+            t("notifications.job_completed_title"),
+            t("notifications.job_completed_body", {
+              file: j.file_name,
+              printer: j.printer_name || activePrinter?.name || "Keyplate",
+            }),
+            `printed:${j.id}:${j.print_count}`
+          );
+        } else if (prev && prev !== "error" && j.status === "error") {
+          void notifyLocal(
+            "job_error",
+            t("notifications.job_error_title"),
+            t("notifications.job_error_body", {
+              file: j.file_name,
+              error: j.last_error || t("dashboard.status_error"),
+            }),
+            `err:${j.id}:${j.updated_at}`
+          );
+        }
+      }
+    }
+    knownJobStates = new Map(nextList.map((j) => [j.id, j.status]));
+    jobsBaselineReady = true;
+    jobs = nextList;
+    const validIds = new Set(nextList.map((j) => j.id));
+    selectedIds = selectedIds.filter((id) => validIds.has(id));
+  }
 
   const isSpoolerMode = $derived(Boolean(spoolerCfg?.enabled));
 
@@ -141,10 +185,8 @@
     try {
       const [h, list] = await Promise.all([spoolerHealth(), spoolerListJobs()]);
       health = h;
-      jobs = list;
       spoolErr = null;
-      const validIds = new Set(list.map((j) => j.id));
-      selectedIds = selectedIds.filter((id) => validIds.has(id));
+      applyJobsSnapshot(list);
     } catch (e) {
       health = null;
       spoolErr = String(e);
@@ -408,11 +450,9 @@
                   jobs: SpoolJobDto[];
                 };
                 health = data.health;
-                jobs = data.jobs;
                 spoolErr = null;
                 sseLive = true;
-                const validIds = new Set(data.jobs.map((j) => j.id));
-                selectedIds = selectedIds.filter((id) => validIds.has(id));
+                applyJobsSnapshot(data.jobs);
               } catch {
                 // ignora frame malformati
               }

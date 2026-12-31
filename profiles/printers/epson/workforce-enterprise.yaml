@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "epson/workforce-enterprise"
+vendor: "Epson"
+family: "WorkForce Enterprise WF-C20600 / C21000 / AM-C4000 / C5000 / C6000"
+models:
+  - "WorkForce Enterprise WF-C20600"
+  - "WorkForce Enterprise WF-C20750"
+  - "WorkForce Enterprise WF-C21000"
+  - "WorkForce Enterprise AM-C4000"
+  - "WorkForce Enterprise AM-C5000"
+  - "WorkForce Enterprise AM-C6000"
+match_patterns:
+  - "wf-c20"
+  - "wf-c21"
+  - "am-c4000"
+  - "am-c5000"
+  - "am-c6000"
+  - "workforce enterprise"
+status: "community"
+controller: "Epson PostScript 3 / PrecisionCore Heat-Free"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "SRA3"
+  min_gsm: 52
+  max_gsm: 350
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "Plain"
+    thick1: "Thick1"
+    thick2: "Thick2"
+    thick3: "Thick3"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.1248"
+  counters: {}
+ppd:
+  notes: "Requires the Epson PostScript 3 option (standard on AM-C series) with the official Epson Linux/macOS PS PPD, or IPP Everywhere."
+quirks:
+  notes:
+    - "Heat-free pigment inkjet: keep TAC around 260-280% on uncoated stock to avoid cockling and show-through."

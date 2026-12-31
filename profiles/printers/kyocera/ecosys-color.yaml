@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "kyocera/ecosys-color"
+vendor: "Kyocera"
+family: "ECOSYS P6230cdn / M6235cidn / PA3500cx / MA3500cifx"
+models:
+  - "ECOSYS P6230cdn"
+  - "ECOSYS P6235cdn"
+  - "ECOSYS M6235cidn"
+  - "ECOSYS M6635cidn"
+  - "ECOSYS PA3500cx"
+  - "ECOSYS PA4000cx"
+  - "ECOSYS MA3500cifx"
+  - "ECOSYS MA4000cifx"
+match_patterns:
+  - "ecosys p62"
+  - "ecosys m62"
+  - "ecosys m66"
+  - "ecosys pa35"
+  - "ecosys pa40"
+  - "ecosys ma35"
+  - "ecosys ma40"
+status: "community"
+controller: "KPDL (PostScript 3 Emulation)"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "A4"
+  min_gsm: 60
+  max_gsm: 220
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "Plain"
+    thick: "Thick"
+    coated: "Coated"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.1347"
+  counters: {}
+ppd:
+  notes: "Load the official Kyocera KPDL Linux PPD matching your ECOSYS model."
+quirks:
+  notes:
+    - "Ensure KPDL (Auto) emulation and Raw Port 9100 are enabled in Command Center RX."
+    - "Heavy cardstock (164-220 gsm) requires the multi-purpose tray."

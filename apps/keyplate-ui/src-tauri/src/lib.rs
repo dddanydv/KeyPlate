@@ -113,6 +113,51 @@ fn take_pending_shared_files(
 }
 
 #[tauri::command]
+fn request_notification_permission(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri::plugin::PermissionState;
+    use tauri_plugin_notification::NotificationExt;
+
+    let current = app
+        .notification()
+        .permission_state()
+        .map_err(|e| e.to_string())?;
+    let final_state = if matches!(current, PermissionState::Granted) {
+        current
+    } else {
+        app.notification()
+            .request_permission()
+            .map_err(|e| e.to_string())?
+    };
+
+    let label = match final_state {
+        PermissionState::Granted => "granted",
+        PermissionState::Denied => "denied",
+        _ => "prompt",
+    };
+    Ok(label.to_string())
+}
+
+#[tauri::command]
+fn send_local_notification(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return Ok(());
+    }
+    let mut builder = app.notification().builder().title(clean_title);
+    let clean_body = body.trim();
+    if !clean_body.is_empty() {
+        builder = builder.body(clean_body);
+    }
+    builder.show().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_config() -> KeyplateConfig {
     state::load_or_create_config()
 }
@@ -376,6 +421,7 @@ pub fn run() {
         .manage(PendingOpenFile(Mutex::new(initial_file)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             use tauri::Manager;
@@ -396,6 +442,8 @@ pub fn run() {
             take_pending_open_file,
             take_pending_shared_files,
             import_picked_file,
+            request_notification_permission,
+            send_local_notification,
             get_config,
             get_printer_status,
             discover_lan_printers,

@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "brother/mfc-l-color"
+vendor: "Brother"
+family: "HL-L8xxx / MFC-L8xxx / MFC-L9570CDW (BR-Script3)"
+models:
+  - "HL-L8260CDW"
+  - "HL-L8360CDW"
+  - "HL-L9310CDW"
+  - "MFC-L8690CDW"
+  - "MFC-L8900CDW"
+  - "MFC-L9570CDW"
+match_patterns:
+  - "hl-l8"
+  - "hl-l9"
+  - "mfc-l8"
+  - "mfc-l9"
+status: "community"
+controller: "BR-Script3 (PostScript 3 Emulation)"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "A4"
+  min_gsm: 60
+  max_gsm: 163
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "REGULAR"
+    thick: "THICK"
+    thicker: "THICK2"
+    glossy: "GLOSSY"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.2435"
+  counters: {}
+ppd:
+  notes: "Use the official Brother BR-Script3 Linux/macOS PPD (or switch transport to IPP Everywhere for driverless PDF printing)."
+quirks:
+  notes:
+    - "Cardstock above 105 gsm should be fed through the rear multipurpose (MP) tray with the rear cover open for a straight path."
+    - "Standard RFC 3805 Printer-MIB reports CMYK toner, drum unit and belt wear."

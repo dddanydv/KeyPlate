@@ -7,6 +7,12 @@
     isBasic,
     setExperienceLevel,
   } from "../lib/experienceProfile.svelte";
+  import {
+    getNotificationPrefs,
+    notifyLocal,
+    requestNotificationPermission,
+    updateNotificationPrefs,
+  } from "../lib/notifications.svelte";
   import { getPaperStandard, setPaperStandard } from "../lib/paperStandards.svelte";
   import {
     getAutoPreflight,
@@ -213,6 +219,25 @@
   let checkingUpdate = $state(false);
   let updateResult = $state<UpdateCheckDto | null>(null);
   let updateErr = $state<string | null>(null);
+  let notifTestStatus = $state<{ ok: boolean; msg: string } | null>(null);
+  const notifPrefs = $derived(getNotificationPrefs());
+
+  async function handleTestNotification() {
+    notifTestStatus = null;
+    const perm = await requestNotificationPermission();
+    if (perm === "denied") {
+      notifTestStatus = { ok: false, msg: t("settings_ui.notif_test_denied") };
+      return;
+    }
+    const ok = await notifyLocal(
+      "test",
+      t("notifications.test_title"),
+      t("notifications.test_body")
+    );
+    notifTestStatus = ok
+      ? { ok: true, msg: t("settings_ui.notif_test_sent") }
+      : { ok: false, msg: t("settings_ui.notif_test_denied") };
+  }
 
   const cmykProfiles = $derived(
     iccProfiles.filter((p) => p.color_space === "Cmyk" && !!p.path)
@@ -1409,6 +1434,77 @@
             <div class="hint-line muted small">{t("settings_ui.sys_lang_note")}</div>
           </div>
 
+          <div class="group-card">
+            <div class="setting-row">
+              <div>
+                <strong>{t("settings_ui.notif_section_title")}</strong>
+                <p class="muted small">{t("settings_ui.notif_section_desc")}</p>
+              </div>
+              <button
+                type="button"
+                class={["mini-pill pill-btn", { active: notifPrefs.enabled }]}
+                onclick={() => updateNotificationPrefs({ enabled: !notifPrefs.enabled })}
+              >
+                {notifPrefs.enabled ? t("common.enabled") : t("common.disabled")}
+              </button>
+            </div>
+
+            {#if notifPrefs.enabled}
+              <div class="notif-checks">
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.onJobCompleted}
+                    onchange={(e) =>
+                      updateNotificationPrefs({ onJobCompleted: e.currentTarget.checked })}
+                  />
+                  <span>{t("settings_ui.notif_job_done")}</span>
+                </label>
+
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.onJobError}
+                    onchange={(e) =>
+                      updateNotificationPrefs({ onJobError: e.currentTarget.checked })}
+                  />
+                  <span>{t("settings_ui.notif_job_err")}</span>
+                </label>
+
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.onNewHold}
+                    onchange={(e) =>
+                      updateNotificationPrefs({ onNewHold: e.currentTarget.checked })}
+                  />
+                  <span>{t("settings_ui.notif_new_hold")}</span>
+                </label>
+
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={notifPrefs.onSnmpAlerts}
+                    onchange={(e) =>
+                      updateNotificationPrefs({ onSnmpAlerts: e.currentTarget.checked })}
+                  />
+                  <span>{t("settings_ui.notif_snmp")}</span>
+                </label>
+              </div>
+
+              <div class="inline-actions">
+                <button type="button" class="btn secondary sm" onclick={handleTestNotification}>
+                  {t("settings_ui.notif_test_btn")}
+                </button>
+                {#if notifTestStatus}
+                  <span class={["inline-msg", notifTestStatus.ok ? "ok" : "err"]}>
+                    {notifTestStatus.msg}
+                  </span>
+                {/if}
+              </div>
+            {/if}
+          </div>
+
           {#if effectiveAdvanced && diagnostics}
             <div class="group-card">
               <span class="sec-kicker">{t("settings_ui.sys_diag_title")}</span>
@@ -2101,6 +2197,12 @@
     cursor: pointer;
   }
 
+  .notif-checks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px 14px;
+  }
+
   .card-foot {
     padding-top: 12px;
     border-top: 1px solid var(--border);
@@ -2363,7 +2465,8 @@
     }
     .grid-2,
     .mode-cards,
-    .diag-grid {
+    .diag-grid,
+    .notif-checks {
       grid-template-columns: 1fr;
     }
     .setting-row {

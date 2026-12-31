@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../schema.json
+schema_version: 1
+id: "xerox/altalink-c8100"
+vendor: "Xerox"
+family: "AltaLink C8030 / C8045 / C8130 / C8145 / C8155 / C8170"
+models:
+  - "AltaLink C8030"
+  - "AltaLink C8045"
+  - "AltaLink C8055"
+  - "AltaLink C8130"
+  - "AltaLink C8135"
+  - "AltaLink C8145"
+  - "AltaLink C8155"
+  - "AltaLink C8170"
+match_patterns:
+  - "altalink c80"
+  - "altalink c81"
+status: "community"
+controller: "Xerox Adobe PostScript 3"
+protocols:
+  raw_port: 9100
+  languages: ["POSTSCRIPT", "PDF", "PCL6"]
+  pdf_direct: true
+  scanner: ["escl", "wsd"]
+capabilities:
+  color: true
+  duplex: true
+  max_paper_size: "SRA3"
+  min_gsm: 52
+  max_gsm: 300
+pjl:
+  color_matching: {}
+  media_types:
+    plain: "Stationery"
+    heavyweight: "Cardstock"
+    coated: "CardstockGlossy"
+  extra_init: []
+snmp:
+  enterprise_oid: "1.3.6.1.4.1.253"
+  counters: {}
+ppd:
+  notes: "Use the official Xerox AltaLink C80xx/C81xx Adobe PostScript 3 PPD from Xerox Support."
+quirks:
+  notes:
+    - "Supports SRA3 and banner sheets up to 320 x 1320 mm via Bypass Tray."
+    - "Enable Port 9100 and SNMP v1/v2c read-only in Xerox Embedded Web Server."

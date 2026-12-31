@@ -260,6 +260,16 @@ enum Commands {
         option: Option<String>,
     },
 
+    /// Stress-test automatico su tutti i file .ppd in una cartella (parsing, vincoli e job PostScript)
+    PpdAudit {
+        /// Cartella da scansionare ricorsivamente (default: tests/ppd-lab)
+        #[arg(default_value = "tests/ppd-lab")]
+        dir: PathBuf,
+        /// Numero massimo di errori dettagliati da stampare
+        #[arg(long, default_value_t = 20)]
+        max_errors: usize,
+    },
+
     /// Stampa un'immagine (PNG/JPEG/TIFF) convertita in CMYK ICC in PostScript Level 3 con opzioni PPD
     PrintImage {
         /// Immagine da stampare
@@ -862,6 +872,113 @@ async fn main() -> Result<()> {
                 }
             } else {
                 println!("\n--- Avvisi Attivi: nessuno ---");
+            }
+        }
+
+        Commands::PpdAudit { dir, max_errors } => {
+            fn collect_ppds(root: &std::path::Path, out: &mut Vec<PathBuf>) {
+                let Ok(entries) = std::fs::read_dir(root) else {
+                    return;
+                };
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        collect_ppds(&p, out);
+                    } else if p
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("ppd"))
+                    {
+                        out.push(p);
+                    }
+                }
+            }
+
+            let mut files = Vec::new();
+            collect_ppds(&dir, &mut files);
+            files.sort();
+            if files.is_empty() {
+                bail!("nessun file .ppd trovato in {}", dir.display());
+            }
+
+            let mut total_ok = 0usize;
+            let mut total_def_conflicts = 0usize;
+            let mut total_ps_ok = 0usize;
+            let mut failures: Vec<(PathBuf, String)> = Vec::new();
+            let mut by_vendor: std::collections::BTreeMap<String, (usize, usize, usize)> =
+                std::collections::BTreeMap::new();
+
+            for path in &files {
+                let folder_vendor = path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Unknown")
+                    .to_string();
+
+                match parse_ppd_file(path) {
+                    Ok(doc) => {
+                        total_ok += 1;
+                        let vendor = doc
+                            .manufacturer
+                            .clone()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or(folder_vendor);
+                        let entry = by_vendor.entry(vendor).or_insert((0, 0, 0));
+                        entry.0 += 1;
+                        entry.1 += 1;
+
+                        let empty_sel = HashMap::new();
+                        let built = match build_ppd_setup(&doc, &empty_sel, false) {
+                            Ok(b) => Ok(b),
+                            Err(_) => {
+                                total_def_conflicts += 1;
+                                build_ppd_setup(&doc, &empty_sel, true)
+                            }
+                        };
+
+                        match built {
+                            Ok(b) => {
+                                let name = doc.model_name.as_deref().unwrap_or("Audit Printer");
+                                let ps = generate_diagnostic_ps(name, &b.setup_ps, &b.resolved_summary);
+                                let wrapped = wrap_postscript_job("Keyplate Audit", ps.as_bytes());
+                                if wrapped.len() > 200 {
+                                    total_ps_ok += 1;
+                                }
+                            }
+                            Err(e) => {
+                                entry.2 += 1;
+                                failures.push((path.clone(), format!("setup PS fallito: {e}")));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let entry = by_vendor.entry(folder_vendor).or_insert((0, 0, 0));
+                        entry.0 += 1;
+                        entry.2 += 1;
+                        failures.push((path.clone(), e.to_string()));
+                    }
+                }
+            }
+
+            println!("=== KEYPLATE PPD LAB AUDIT ({}) ===", dir.display());
+            println!("File .ppd scansionati   : {}", files.len());
+            println!("Parsing OK              : {total_ok} / {}", files.len());
+            println!("Job PostScript generati : {total_ps_ok} / {total_ok}");
+            println!("Conflitti nei default   : {total_def_conflicts} (risolti con fallback)");
+            println!("Errori                  : {}\n", failures.len());
+
+            println!("{:<26} {:>6} {:>6} {:>6}", "PRODUTTORE", "TOT", "OK", "ERR");
+            println!("{}", "-".repeat(48));
+            for (vendor, (tot, ok, err)) in &by_vendor {
+                println!("{:<26} {:>6} {:>6} {:>6}", vendor, tot, ok, err);
+            }
+
+            if !failures.is_empty() {
+                println!("\nPrimi errori (max {max_errors}):");
+                for (p, msg) in failures.iter().take(max_errors) {
+                    println!("  - {} => {msg}", p.display());
+                }
             }
         }
 

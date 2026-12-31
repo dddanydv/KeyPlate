@@ -214,14 +214,21 @@ fn collect_yaml_profiles(dir: &Path, out: &mut Vec<PrinterModelSpec>) -> Result<
 }
 
 const BUNDLED_PROFILES: &[&str] = &[
-    include_str!("../../../profiles/printers/konica-minolta/bizhub-c224e.yaml"),
-    include_str!("../../../profiles/printers/konica-minolta/bizhub-c258.yaml"),
-    include_str!("../../../profiles/printers/konica-minolta/bizhub-c250i.yaml"),
-    include_str!("../../../profiles/printers/ricoh/im-c-series.yaml"),
+    include_str!("../../../profiles/printers/brother/mfc-l-color.yaml"),
+    include_str!("../../../profiles/printers/canon/i-sensys-mf-lbp.yaml"),
     include_str!("../../../profiles/printers/canon/imagerunner-advance-dx.yaml"),
-    include_str!("../../../profiles/printers/xerox/versalink-c7000.yaml"),
-    include_str!("../../../profiles/printers/kyocera/taskalfa-ci.yaml"),
+    include_str!("../../../profiles/printers/epson/workforce-enterprise.yaml"),
     include_str!("../../../profiles/printers/generic/postscript-ppd.yaml"),
+    include_str!("../../../profiles/printers/hp/color-laserjet-enterprise.yaml"),
+    include_str!("../../../profiles/printers/hp/laserjet-pro-color.yaml"),
+    include_str!("../../../profiles/printers/konica-minolta/bizhub-c224e.yaml"),
+    include_str!("../../../profiles/printers/konica-minolta/bizhub-c250i.yaml"),
+    include_str!("../../../profiles/printers/konica-minolta/bizhub-c258.yaml"),
+    include_str!("../../../profiles/printers/kyocera/ecosys-color.yaml"),
+    include_str!("../../../profiles/printers/kyocera/taskalfa-ci.yaml"),
+    include_str!("../../../profiles/printers/ricoh/im-c-series.yaml"),
+    include_str!("../../../profiles/printers/xerox/altalink-c8100.yaml"),
+    include_str!("../../../profiles/printers/xerox/versalink-c7000.yaml"),
 ];
 
 pub fn builtin_catalog() -> Vec<PrinterModelSpec> {
@@ -297,5 +304,12 @@ mod tests {
         assert_eq!(match_model_by_snmp(&cat, "RICOH IM C3000").unwrap().id, "ricoh/im-c-series");
         assert_eq!(match_model_by_snmp(&cat, "Canon iR-ADV C3826i").unwrap().id, "canon/imagerunner-advance-dx");
         assert_eq!(match_model_by_snmp(&cat, "KYOCERA TASKalfa 3554ci").unwrap().id, "kyocera/taskalfa-ci");
+        assert_eq!(match_model_by_snmp(&cat, "Brother MFC-L8900CDW series").unwrap().id, "brother/mfc-l-color");
+        assert_eq!(match_model_by_snmp(&cat, "HP Color LaserJet Enterprise M751").unwrap().id, "hp/color-laserjet-enterprise");
+        assert_eq!(match_model_by_snmp(&cat, "HP Color LaserJet Pro MFP M479fdw").unwrap().id, "hp/laserjet-pro-color");
+        assert_eq!(match_model_by_snmp(&cat, "EPSON WorkForce Enterprise AM-C5000").unwrap().id, "epson/workforce-enterprise");
+        assert_eq!(match_model_by_snmp(&cat, "KYOCERA ECOSYS PA3500cx").unwrap().id, "kyocera/ecosys-color");
+        assert_eq!(match_model_by_snmp(&cat, "Canon i-SENSYS MF754Cdw").unwrap().id, "canon/i-sensys-mf-lbp");
+        assert_eq!(match_model_by_snmp(&cat, "Xerox AltaLink C8145").unwrap().id, "xerox/altalink-c8100");
     }
 }

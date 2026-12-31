@@ -6,7 +6,9 @@
   import { attachDrawerSwipe } from "./lib/drawerSwipe";
   import { getErrorLog, reportError } from "./lib/errorCenter.svelte";
   import { isBasic, syncExperienceWithRole } from "./lib/experienceProfile.svelte";
+  import { translateAlert } from "./lib/formatters";
   import { t } from "./lib/i18n.svelte";
+  import { notifyLocal } from "./lib/notifications.svelte";
   import { takePendingSharedFiles } from "./lib/printApi";
   import {
     getSpoolerConfig,
@@ -267,19 +269,55 @@
     }
   }
 
+  const snmpAlertHistory = new Map<string, Set<string>>();
+
   async function refreshFor(target: PrinterProfile | null) {
     if (!target) return;
     loading = true;
     error = null;
+    const hadBaseline = snmpAlertHistory.has(target.id);
+    const prevSet = snmpAlertHistory.get(target.id) ?? new Set<string>();
     try {
-      telemetry = await getPrinterStatus(
+      const nextTel = await getPrinterStatus(
         target.ip,
         target.snmp_community,
         target.model_profile ?? null
       );
+      telemetry = nextTel;
+
+      const currentAlerts = (nextTel.alerts ?? [])
+        .filter((a) => !a.description.toLowerCase().includes("sleep"))
+        .map((a) => ({ raw: a.description, ...translateAlert(a) }));
+      const nextSet = new Set(currentAlerts.map((a) => a.raw));
+      snmpAlertHistory.set(target.id, nextSet);
+
+      if (hadBaseline) {
+        for (const al of currentAlerts) {
+          if ((al.tone === "err" || al.tone === "warn") && !prevSet.has(al.raw)) {
+            void notifyLocal(
+              "snmp_alert",
+              t("notifications.snmp_alert_title", { printer: target.name }),
+              al.label,
+              `snmp:${target.id}:${al.raw}`
+            );
+          }
+        }
+      }
     } catch (e) {
       telemetry = null;
       error = reportError("SNMP", e, false).summary;
+      if (hadBaseline && !prevSet.has("__offline__")) {
+        prevSet.add("__offline__");
+        snmpAlertHistory.set(target.id, prevSet);
+        void notifyLocal(
+          "snmp_alert",
+          t("notifications.snmp_offline_title"),
+          t("notifications.snmp_offline_body", { printer: target.name, ip: target.ip }),
+          `snmp:${target.id}:offline`
+        );
+      } else if (!hadBaseline) {
+        snmpAlertHistory.set(target.id, new Set(["__offline__"]));
+      }
     } finally {
       loading = false;
     }

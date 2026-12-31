@@ -16,7 +16,7 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
 
 ---
 
-## v1.1 — Usability, Onboarding & Mobile Experience
+## v1.1 — Usability, Onboarding & Mobile Experience (Completed)
 - [x] **Step 1 — Mobile Ergonomics & Swipe Drawer**
   - [x] Native-feeling left-to-right swipe gesture to open/close the navigation drawer with live finger tracking
   - [x] Mobile safe-area insets (`100dvh`, notch/gesture bar padding), comfortable touch targets, and scroll locking
@@ -40,9 +40,9 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
 - [x] **Step 4b — Branded Desktop Installer & Animated First-Run Setup**
   - [x] Custom branded Windows NSIS installer (`nsis-sidebar.bmp`, `nsis-header.bmp`, EN/IT selector, per-user/per-machine mode, LZMA) & polished macOS DMG drag-to-Applications layout
   - [x] Enhanced split-stage animated desktop onboarding (`WelcomeWizard`) with interactive Basic vs Expert live UI preview, animated network topology, and integrated Virtual IPP setup
-- [ ] **Step 5 — Local Notifications & Printer Catalog Expansion**
-  - [ ] Desktop & Android alerts for completed jobs, print/SNMP errors, and incoming Hold Queue documents
-  - [ ] Community YAML hardware profiles (`printers/*.yaml`) for Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox, and Kyocera ECOSYS
+- [x] **Step 5 — Local Notifications & Printer Catalog Expansion**
+  - [x] Native Desktop & Android local notifications (`tauri-plugin-notification` + Web fallback) for completed jobs, print/SNMP alerts, and incoming Hold Queue documents, configurable in Settings
+  - [x] Expanded community YAML hardware catalog (15 profiles across Brother, HP LaserJet Pro & Enterprise, Canon i-SENSYS & imageRUNNER, Epson WorkForce Enterprise, Konica Minolta bizhub, Kyocera ECOSYS & TASKalfa, Ricoh IM, Xerox VersaLink & AltaLink)
 
 ---
 

@@ -29,3 +29,6 @@ apps/keyplate-ui/src-tauri/gen/
 # Local debug dumps
 dump*.txt
 ci_errors.txt
+
+# Local manufacturer PPD stress-test lab (do not commit proprietary PPDs)
+tests/ppd-lab/
