@@ -2,11 +2,11 @@
 
 [English](ROADMAP.md) · **Italiano**
 
-Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1.0` -> `v1.2`). Le priorità possono evolvere in base ai feedback della community e ai profili stampante ricevuti.
+Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1.0` -> `v2.0`). Le priorità possono evolvere in base ai test reali in tipografia e ai feedback della community.
 
 ---
 
-## v1.0.0 — Release Stabile (Completata)
+## v1.0.0 — Release Base (Completata)
 - [x] Motore di prestampa CMYK/ICC (`moxcms`), Soft-Proof live, ispezione lastre singole e Heatmap TAC a 3 zone
 - [x] Preflight PDF automatico, Imposizione (Step & Repeat, N-up, Opuscoli a punto metallico, VDP Cut & Stack)
 - [x] Spooler LAN self-hosted (`keyplate-spooler`) con Stampante Virtuale IPP Hold Queue (`/ipp/print`), SSE, RBAC, OpenAPI 3.1 e Webhook
@@ -16,36 +16,55 @@ Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1
 
 ---
 
-## v1.1 — Esperienza Mobile, Stampante Virtuale IPP Cross-OS & Catalogo Hardware
-- [ ] **Android Nativo, Autorizzazioni & Condivisione**
+## v1.1 — Usabilità, Onboarding & Esperienza Mobile
+- [x] **Step 1 — Ergonomia Mobile & Swipe Drawer**
+  - [x] Gesture swipe fluida da sinistra a destra per aprire/chiudere il menu laterale seguendo il dito
+  - [x] Supporto safe-area (`100dvh`, notch e barra gesture), tap target comodi e blocco scroll sfondo a menu aperto
+- [ ] **Step 2 — Setup Wizard Personalizzato & Profilo Base / Esperto**
+  - [ ] Wizard guidato al primo avvio (lingua, modalità Standalone vs LAN Spooler, prima stampante)
+  - [ ] Profilo UI globale **Base** (ufficio/stampa rapida: nasconde lastre CMYK, TAC, VDP, imposizione avanzata e settaggi raw) vs **Esperto** (studio prestampa completo), commutabile in ogni momento e collegabile ai ruoli RBAC
+- [ ] **Step 3 — Android Nativo & Condivisione**
   - [ ] Richiesta esplicita delle autorizzazioni runtime per rete LAN e notifiche
   - [ ] Intent-filter nativi `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Condividi con Keyplate" per PDF e immagini)
-  - [ ] Instradamento automatico della telemetria SNMP/discovery su `/api/proxy/snmp` su Android (risolve `os error 1` UDP)
-  - [ ] Guida HTTPS per chi utilizza il Web Share Target via PWA
-- [ ] **Wizard / Installer Stampante Virtuale IPP Cross-OS**
-  - [ ] Rilevamento automatico OS e versione con scelta del nome stampante dalle Impostazioni o tramite script guidato
-  - [ ] **Windows**: creazione automatica coda via `Add-Printer` + `Microsoft IPP Class Driver`
-  - [ ] **macOS & Linux**: configurazione automatica coda CUPS via `lpadmin` (`-m everywhere`)
+  - [ ] Instradamento automatico della telemetria SNMP/discovery su `/api/proxy/snmp` su Android (risolve `os error 1`)
+  - [ ] Note HTTPS per chi utilizza il Web Share Target via PWA
+- [ ] **Step 4 — Wizard Stampante Virtuale IPP Cross-OS**
+  - [ ] Rilevamento automatico OS/versione e coda Hold Queue con nome personalizzabile dalle Impostazioni o via script
+  - [ ] **Windows**: creazione automatica via `Add-Printer` + `Microsoft IPP Class Driver`
+  - [ ] **macOS & Linux**: configurazione automatica CUPS via `lpadmin` (`-m everywhere`)
   - [ ] **Android & Discovery LAN**: annuncio mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) dallo spooler + flusso guidato mobile
-- [ ] **Notifiche Locali & Avvisi Webhook**
-  - [ ] Notifiche su Desktop e Android per lavori completati, errori di stampa/SNMP e nuovi documenti arrivati in Hold Queue
-- [ ] **Espansione Catalogo Stampanti (`printers/*.yaml`) & Hot Folder**
-  - [ ] Nuovi profili community validati per Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox e Kyocera ECOSYS
-  - [ ] Hot Folder associati automaticamente a preset carta e profili ICC
+- [ ] **Step 5 — Notifiche Locali & Catalogo Stampanti**
+  - [ ] Avvisi su Desktop e Android per job completati, errori stampa/SNMP e nuovi documenti in Hold Queue
+  - [ ] Profili hardware community (`printers/*.yaml`) per Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox e Kyocera ECOSYS
 
 ---
 
-## v1.2 — Distribuzione, Firma Gratuita & Prestampa Avanzata
-- [ ] **Canali di Distribuzione e Firma Open-Source**
-  - [ ] **Android**: firma release stabile con keystore su GitHub Secrets + valutazione pubblicazione su F-Droid
-  - [ ] **Linux**: pacchetti Flatpak (Flathub) e AppImage con permessi LAN/SNMP corretti
-  - [ ] **Windows**: richiesta firma gratuita open-source tramite SignPath Foundation
-  - [ ] **macOS**: distribuzione `.dmg` ottimizzata e guida rapida Gatekeeper
-- [ ] **Prestampa Avanzata & Nuove Lingue**
+## v1.2 — RIP di Produzione ("Anti-Fiery") & Distribuzione Gratuita
+- [ ] **Tinte Piatte & Calibrazione Colore**
+  - [ ] Rilevamento e mappatura tinte piatte / Pantone (Lab -> CMYK) con anteprima sovrastampa
+  - [ ] Curve di linearizzazione per supporto/macchina e importazione misure CGATS (es. ArgyllCMS)
+- [ ] **Workflow Produzione & Strumenti Prestampa**
+  - [ ] Hot Folder con job ticket completi (preset carta + ICC + imposizione) e archivio ristampe
   - [ ] Esportazione Report di Preflight in PDF (audit conformità stampa / PDF/A)
   - [ ] Strumento visivo interattivo per la calibrazione del creep del dorso negli opuscoli
+- [ ] **Distribuzione Open & Nuove Lingue**
+  - [ ] **Android**: firma release stabile con keystore su GitHub Secrets + valutazione pubblicazione su F-Droid
+  - [ ] **Linux**: pacchetti Flatpak (Flathub) e AppImage con permessi LAN/SNMP corretti
+  - [ ] **Windows**: richiesta firma open-source gratuita tramite SignPath Foundation
   - [ ] Nuove lingue d'interfaccia (`de`, `fr`, `es`)
 
 ---
 
-Vuoi contribuire alla prossima versione? Apri un thread su [GitHub Discussions](https://github.com/dddanydv/KeyPlate/discussions) o proponi un profilo stampante tramite i nostri [Issue Templates](https://github.com/dddanydv/KeyPlate/issues/new/choose).
+## v2.0 — Grande Formato & Motore Bobina ("Anti-Caldera" Open)
+- [ ] **Gestione Bobine & Nesting 2D (Rust)**
+  - [ ] Catalogo rotoli (24"-64") con stima live di metri quadri (m²) e scarti
+  - [ ] Nesting 2D automatico per ottimizzare la disposizione su bobina e ridurre gli sprechi
+  - [ ] Tiling / pannellizzazione con sormonti configurabili, abbondanze ed etichette di montaggio
+  - [ ] Segni automatici per occhielli e asole su striscioni e banner
+- [ ] **Plotter a Protocolli Aperti & Ponte CutContour**
+  - [ ] Stampa diretta su plotter con protocolli aperti PDF, PostScript, IPP o HP-GL/2 (es. HP DesignJet, Canon imagePROGRAF, Epson SureColor serie T)
+  - [ ] Export PDF impaginato su bobina preservando i tracciati vettoriali `CutContour` per alimentare anche i mini-RIP proprietari gratuiti (es. VersaWorks, RasterLink)
+
+---
+
+Vuoi contribuire alle prossime versioni? Apri un thread su [GitHub Discussions](https://github.com/dddanydv/KeyPlate/discussions) o proponi un profilo stampante tramite i nostri [Issue Templates](https://github.com/dddanydv/KeyPlate/issues/new/choose).

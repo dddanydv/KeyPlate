@@ -2,11 +2,11 @@
 
 **English** · [Italiano](ROADMAP.it.md)
 
-This document outlines the planned development milestones for **Keyplate** (`v1.0` -> `v1.2`). Priorities may evolve based on community feedback and hardware contributions.
+This document outlines the planned development milestones for **Keyplate** (`v1.0` -> `v2.0`). Priorities may evolve based on real-world print-shop testing and community feedback.
 
 ---
 
-## v1.0.0 — Stable Release (Completed)
+## v1.0.0 — Foundation Release (Completed)
 - [x] Core CMYK/ICC prepress engine (`moxcms`), live Soft-Proofing, single-plate viewer & 3-zone TAC Heatmap
 - [x] PDF Preflight, Imposition (Step & Repeat, N-up, Saddle-Stitch Booklet, VDP Cut & Stack)
 - [x] Self-hosted LAN spooler (`keyplate-spooler`) with Virtual IPP Hold Queue (`/ipp/print`), SSE, RBAC, OpenAPI 3.1 & Webhooks
@@ -16,36 +16,55 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
 
 ---
 
-## v1.1 — Mobile Experience, Cross-OS Virtual IPP & Printer Catalog
-- [ ] **Android Native Sharing & Permissions**
+## v1.1 — Usability, Onboarding & Mobile Experience
+- [x] **Step 1 — Mobile Ergonomics & Swipe Drawer**
+  - [x] Native-feeling left-to-right swipe gesture to open/close the navigation drawer with live finger tracking
+  - [x] Mobile safe-area insets (`100dvh`, notch/gesture bar padding), comfortable touch targets, and scroll locking
+- [ ] **Step 2 — Personalized Setup Wizard & Experience Profiles (Basic vs Expert)**
+  - [ ] Guided first-run setup (language, Standalone vs LAN Spooler, first printer discovery)
+  - [ ] Global **Basic** (office/quick print: hides CMYK plates, TAC, VDP, advanced imposition, raw settings) vs **Expert** (full prepress studio) UI profile, switchable anytime and mappable to RBAC roles
+- [ ] **Step 3 — Android Native Integration & Sharing**
   - [ ] Explicit runtime permission requests for LAN access and notifications
   - [ ] Native Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` intent filters ("Share with Keyplate" for PDFs and images)
   - [ ] Automatic SNMP/discovery routing through `/api/proxy/snmp` on Android (eliminates UDP `os error 1`)
-  - [ ] HTTPS deployment documentation for PWA Web Share Target
-- [ ] **Cross-OS Virtual IPP Printer Installer / Wizard**
-  - [ ] Automatic OS & version detection with custom queue naming directly from Settings or helper scripts
-  - [ ] **Windows**: automated setup via `Add-Printer` + `Microsoft IPP Class Driver`
-  - [ ] **macOS & Linux**: automated CUPS queue creation via `lpadmin` (`-m everywhere`)
-  - [ ] **Android & Zero-Config LAN**: mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) announcement from `keyplate-spooler` + guided mobile print workflow
-- [ ] **Local Notifications & Webhook Alerts**
-  - [ ] Desktop and Android notifications for completed jobs, print/SNMP errors, and incoming Hold Queue documents
-- [ ] **Hardware Catalog Expansion (`printers/*.yaml`) & Smart Hot Folders**
-  - [ ] Vetted community YAML profiles for Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox, and Kyocera ECOSYS
-  - [ ] Preset-bound Hot Folders with automated ICC profiles
+  - [ ] HTTPS deployment notes for PWA Web Share Target
+- [ ] **Step 4 — Cross-OS Virtual IPP Hold Queue Wizard**
+  - [ ] Automatic OS & version detection with custom queue naming from Settings or helper scripts
+  - [ ] **Windows**: automated `Add-Printer` + `Microsoft IPP Class Driver`
+  - [ ] **macOS & Linux**: automated CUPS queue via `lpadmin` (`-m everywhere`)
+  - [ ] **Android & Zero-Config LAN**: mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) announcement from `keyplate-spooler` + guided mobile flow
+- [ ] **Step 5 — Local Notifications & Printer Catalog Expansion**
+  - [ ] Desktop & Android alerts for completed jobs, print/SNMP errors, and incoming Hold Queue documents
+  - [ ] Community YAML hardware profiles (`printers/*.yaml`) for Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox, and Kyocera ECOSYS
 
 ---
 
-## v1.2 — Distribution, Free Code Signing & Advanced Prepress
-- [ ] **Free & Open Distribution Channels**
-  - [ ] **Android**: stable release keystore signing via GitHub Secrets + F-Droid compatibility assessment (reproducible native dependency packaging)
-  - [ ] **Linux**: Flatpak (Flathub) & AppImage packaging with proper LAN/SNMP permissions
-  - [ ] **Windows**: open-source code signing application via SignPath Foundation
-  - [ ] **macOS**: streamlined DMG distribution and Gatekeeper guide
-- [ ] **Advanced Prepress & Localization**
+## v1.2 — Production RIP ("Anti-Fiery") & Free Distribution
+- [ ] **Spot Colors & Color Calibration**
+  - [ ] Spot / Pantone ink detection and Lab -> CMYK mapping with overprint preview
+  - [ ] Per-media linearization / calibration curves and CGATS measurement import (e.g. ArgyllCMS)
+- [ ] **Production Workflow & Prepress Tools**
+  - [ ] Hot Folders with full job tickets (media preset + ICC + imposition) and reprint archive
   - [ ] Exportable PDF Preflight Audit Reports (print-readiness & PDF/A checks)
   - [ ] Interactive visual spine-creep calibration tool for saddle-stitch booklets
+- [ ] **Open Distribution Channels & Localization**
+  - [ ] **Android**: stable release keystore signing via GitHub Secrets + F-Droid compatibility assessment
+  - [ ] **Linux**: Flatpak (Flathub) & AppImage with proper LAN/SNMP permissions
+  - [ ] **Windows**: open-source code signing application via SignPath Foundation
   - [ ] Additional UI languages (`de`, `fr`, `es`)
 
 ---
 
-Want to help shape the next release? Open a topic in [GitHub Discussions](https://github.com/dddanydv/KeyPlate/discussions) or submit a printer profile using our [Issue Templates](https://github.com/dddanydv/KeyPlate/issues/new/choose).
+## v2.0 — Large Format & Roll Engine ("Anti-Caldera" Open)
+- [ ] **Roll Media & 2D Nesting Engine (Rust)**
+  - [ ] Roll media catalog (24"-64" widths) with live area (m²) and waste calculation
+  - [ ] Automated 2D rectangular/shape nesting to minimize roll waste
+  - [ ] Multi-panel tiling with configurable overlaps, bleed, and assembly labels
+  - [ ] Automated grommet / eyelet and hem marks for banners
+- [ ] **Open-Protocol Plotters & CutContour Bridge**
+  - [ ] Direct output to open-protocol plotters supporting PDF, PostScript, IPP, or HP-GL/2 (e.g. HP DesignJet, Canon imagePROGRAF, Epson SureColor T-series)
+  - [ ] Nested roll PDF export preserving vector `CutContour` spot paths for entry-level vendor RIPs (e.g. VersaWorks, RasterLink)
+
+---
+
+Want to help shape upcoming milestones? Open a thread in [GitHub Discussions](https://github.com/dddanydv/KeyPlate/discussions) or submit a printer profile via our [Issue Templates](https://github.com/dddanydv/KeyPlate/issues/new/choose).

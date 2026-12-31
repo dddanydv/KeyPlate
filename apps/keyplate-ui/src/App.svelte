@@ -3,6 +3,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getConfig, getPrinterStatus, isTauriRuntime } from "./lib/api";
+  import { attachDrawerSwipe } from "./lib/drawerSwipe";
   import { getErrorLog, reportError } from "./lib/errorCenter.svelte";
   import { t } from "./lib/i18n.svelte";
   import { takePendingOpenFile } from "./lib/printApi";
@@ -35,6 +36,8 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let drawerOpen = $state(false);
+  let sidebarEl = $state<HTMLElement | null>(null);
+  let drawerDragProgress = $state<number | null>(null);
   let dragActive = $state(false);
   let splashVisible = $state(true);
   let splashFading = $state(false);
@@ -212,6 +215,24 @@
     let unlistenOpen: (() => void) | null = null;
     let disposed = false;
 
+    const detachSwipe = attachDrawerSwipe({
+      isOpen: () => drawerOpen,
+      setOpen: (open) => {
+        drawerOpen = open;
+      },
+      setProgress: (progress) => {
+        drawerDragProgress = progress;
+      },
+      getDrawerWidth: () =>
+        sidebarEl?.offsetWidth || Math.min(276, Math.round(window.innerWidth * 0.84)),
+      isBlocked: () =>
+        splashVisible ||
+        wizardOpen ||
+        tourOpen ||
+        accountModalOpen ||
+        Boolean(document.querySelector('[role="dialog"]')),
+    });
+
     (async () => {
       const started = Date.now();
       const loaded = await getConfig();
@@ -294,6 +315,7 @@
 
     return () => {
       disposed = true;
+      detachSwipe();
       unlistenDrop?.();
       unlistenOpen?.();
     };
@@ -337,7 +359,7 @@
 
 <ErrorToast onOpenLog={() => openAccountModal("errors")} />
 
-<div class="shell">
+<div class={["shell", { "drawer-open": drawerOpen, "drawer-dragging": drawerDragProgress !== null }]}>
   <header class="mobile-header">
     <button
       type="button"
@@ -380,16 +402,23 @@
     </div>
   </header>
 
-  {#if drawerOpen}
+  {#if drawerOpen || drawerDragProgress !== null}
     <button
       type="button"
-      class="drawer-backdrop"
+      class={["drawer-backdrop", { dragging: drawerDragProgress !== null }]}
+      style:opacity={drawerDragProgress !== null ? drawerDragProgress : undefined}
       aria-label={t("app.close_menu")}
       onclick={() => (drawerOpen = false)}
     ></button>
   {/if}
 
-  <aside class={["sidebar", { open: drawerOpen }]}>
+  <aside
+    bind:this={sidebarEl}
+    class={["sidebar", { open: drawerOpen, dragging: drawerDragProgress !== null }]}
+    style:transform={drawerDragProgress !== null
+      ? `translate3d(${(drawerDragProgress - 1) * 100}%, 0, 0)`
+      : undefined}
+  >
     <div class="brand-row">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
