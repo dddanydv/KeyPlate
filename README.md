@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.it.md">Italiano</a> · <a href="ROADMAP.md">Roadmap</a> · <a href="https://github.com/dddanydv/KeyPlate/discussions">Discussions</a> · <a href="https://discord.gg/pFBpGKAKqF">Discord</a>
+  <strong>English</strong> · <a href="README.it.md">Italiano</a> · <a href="ROADMAP.md">Roadmap</a> · <a href="https://github.com/dddanydv/KeyPlate/discussions">Discussions</a> · <a href="https://discord.gg/rDDYTrwrCa">Discord</a>
 </p>
 
 <p align="center">
@@ -95,7 +95,7 @@ npm --prefix apps/keyplate-ui run build
 ## Roadmap & Community
 
 - Full development plan: **[ROADMAP.md](ROADMAP.md)** (*[Versione Italiana](ROADMAP.it.md)*)
-- Questions & ideas: **[GitHub Discussions](https://github.com/dddanydv/KeyPlate/discussions)** or **[Discord](https://discord.gg/pFBpGKAKqF)**
+- Questions & ideas: **[GitHub Discussions](https://github.com/dddanydv/KeyPlate/discussions)** or **[Discord](https://discord.gg/rDDYTrwrCa)**
 - Want to add a printer YAML profile or translation? Read **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 - Security issues? See **[SECURITY.md](SECURITY.md)**.
 
