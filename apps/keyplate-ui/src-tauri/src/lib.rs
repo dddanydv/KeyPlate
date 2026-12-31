@@ -56,9 +56,60 @@ fn dispatch_open_file(app: &tauri::AppHandle, path: String) {
     }
 }
 
+fn drain_shared_inbox_file(path: &Path) -> Vec<String> {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let _ = std::fs::remove_file(path);
+    serde_json::from_str::<Vec<String>>(&raw)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| Path::new(p).is_file())
+        .collect()
+}
+
 #[tauri::command]
 fn take_pending_open_file(pending: tauri::State<'_, PendingOpenFile>) -> Option<String> {
     pending.0.lock().ok().and_then(|mut g| g.take())
+}
+
+#[tauri::command]
+fn take_pending_shared_files(
+    app: tauri::AppHandle,
+    pending: tauri::State<'_, PendingOpenFile>,
+) -> Vec<String> {
+    use tauri::Manager;
+
+    let mut out = Vec::new();
+    if let Some(p) = pending.0.lock().ok().and_then(|mut g| g.take()) {
+        out.push(p);
+    }
+
+    let mut dirs = Vec::new();
+    if let Ok(d) = app.path().app_data_dir() {
+        dirs.push(d);
+    }
+    if let Ok(d) = app.path().app_config_dir()
+        && !dirs.contains(&d)
+    {
+        dirs.push(d);
+    }
+    let dd = state::data_dir();
+    if !dirs.contains(&dd) {
+        dirs.push(dd);
+    }
+
+    for dir in dirs {
+        let queue_file = dir.join("pending-shared-files.json");
+        if queue_file.exists() {
+            for f in drain_shared_inbox_file(&queue_file) {
+                if !out.contains(&f) {
+                    out.push(f);
+                }
+            }
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -72,6 +123,16 @@ async fn get_printer_status(
     community: String,
     model_profile: Option<String>,
 ) -> Result<PrinterTelemetry, String> {
+    let sp = state::load_or_create_config().spooler;
+
+    // Su Android instrada subito via proxy SNMP dello Spooler LAN (evita os error 1 e attese UDP)
+    #[cfg(target_os = "android")]
+    if sp.enabled
+        && let Ok(proxied) = spooler_cmd::proxy_snmp_via_spooler(&ip, &community).await
+    {
+        return Ok(proxied);
+    }
+
     let extra_dir = state::data_dir().join("profiles/printers");
     let catalog = keyplate_core::catalog::load_merged_catalog(Some(&extra_dir));
     let custom_oids = model_profile
@@ -82,22 +143,50 @@ async fn get_printer_status(
     match fetch_printer_telemetry_with_oids(&ip, &community, Duration::from_secs(3), custom_oids.as_ref()).await {
         Ok(tel) => Ok(tel),
         Err(direct_err) => {
-            let sp = state::load_or_create_config().spooler;
+            #[cfg(not(target_os = "android"))]
             if sp.enabled
                 && let Ok(proxied) = spooler_cmd::proxy_snmp_via_spooler(&ip, &community).await
             {
                 return Ok(proxied);
             }
-            Err(direct_err.to_string())
+            let msg = direct_err.to_string();
+            #[cfg(target_os = "android")]
+            if msg.contains("os error 1")
+                || msg.to_ascii_lowercase().contains("operation not permitted")
+            {
+                return Err(
+                    "SNMP UDP diretto limitato su Android (os error 1): abilita lo Spooler LAN in Impostazioni per leggere la telemetria via proxy."
+                        .to_string(),
+                );
+            }
+            Err(msg)
         }
     }
 }
 
 #[tauri::command]
 async fn discover_lan_printers(community: String) -> Result<Vec<DiscoveredPrinter>, String> {
-    discover_printers(None, &community)
-        .await
-        .map_err(|e| e.to_string())
+    let sp = state::load_or_create_config().spooler;
+
+    #[cfg(target_os = "android")]
+    if sp.enabled
+        && let Ok(found) = spooler_cmd::proxy_discover_via_spooler(None, &community).await
+    {
+        return Ok(found);
+    }
+
+    match discover_printers(None, &community).await {
+        Ok(list) => Ok(list),
+        Err(direct_err) => {
+            #[cfg(not(target_os = "android"))]
+            if sp.enabled
+                && let Ok(found) = spooler_cmd::proxy_discover_via_spooler(None, &community).await
+            {
+                return Ok(found);
+            }
+            Err(direct_err.to_string())
+        }
+    }
 }
 
 #[tauri::command]
@@ -305,6 +394,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             take_pending_open_file,
+            take_pending_shared_files,
             import_picked_file,
             get_config,
             get_printer_status,

@@ -7,7 +7,7 @@
   import { getErrorLog, reportError } from "./lib/errorCenter.svelte";
   import { isBasic, syncExperienceWithRole } from "./lib/experienceProfile.svelte";
   import { t } from "./lib/i18n.svelte";
-  import { takePendingOpenFile } from "./lib/printApi";
+  import { takePendingSharedFiles } from "./lib/printApi";
   import {
     getSpoolerConfig,
     spoolerAuthLogout,
@@ -96,6 +96,27 @@
     incomingFile = { path, seq: Date.now() };
     activeTab = "print";
     drawerOpen = false;
+  }
+
+  async function consumeSharedFiles() {
+    const files = await takePendingSharedFiles().catch(() => []);
+    if (!files.length) return;
+    const valid = files.filter(isPrintablePath);
+    const ready = valid.length > 0 ? valid : files;
+    if (ready.length > 1) {
+      let spEnabled = Boolean(spoolerCfg?.enabled);
+      if (!spoolerCfg) {
+        const sp = await getSpoolerConfig().catch(() => null);
+        spEnabled = Boolean(sp?.enabled);
+      }
+      if (spEnabled) {
+        activeTab = "dashboard";
+        drawerOpen = false;
+        droppedBatch = { paths: ready, seq: Date.now() };
+        return;
+      }
+    }
+    openExternalFile(ready[0]);
   }
 
   const printers = $derived<PrinterProfile[]>(config?.printers ?? []);
@@ -374,9 +395,8 @@
       const initial =
         loaded.printers.find((p) => p.id === selectedPrinterId) ?? loaded.printers[0] ?? null;
 
-      const cliPath = await takePendingOpenFile();
-      if (!disposed && cliPath) {
-        openExternalFile(cliPath);
+      if (!disposed) {
+        await consumeSharedFiles();
       }
 
       bootStage = "printer";
@@ -445,9 +465,22 @@
         .catch(() => {});
     }
 
+    const onSharedInbox = () => {
+      if (!disposed) consumeSharedFiles();
+    };
+    const onVisibility = () => {
+      if (!disposed && document.visibilityState === "visible") {
+        consumeSharedFiles();
+      }
+    };
+    window.addEventListener("keyplate-shared-inbox", onSharedInbox);
+    document.addEventListener("visibilitychange", onVisibility);
+
     return () => {
       disposed = true;
       detachSwipe();
+      window.removeEventListener("keyplate-shared-inbox", onSharedInbox);
+      document.removeEventListener("visibilitychange", onVisibility);
       unlistenDrop?.();
       unlistenOpen?.();
     };

@@ -27,16 +27,19 @@ Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1
   - [x] Superfici studio neutre ad alto contrasto con riga di registro CMYK da 2px e icone coerenti nella sidebar
   - [x] Ampolle toner in vetro con liquido animato GPU senza sfarfallio e colonna cassetti allineata in Dashboard
   - [x] Console Manutenzione di precisione con indicatori radiali, righelli calibrati e barra Priorità Interventi
-- [ ] **Step 3 — Android Nativo & Condivisione**
-  - [ ] Richiesta esplicita delle autorizzazioni runtime per rete LAN e notifiche
-  - [ ] Intent-filter nativi `ACTION_SEND` / `ACTION_SEND_MULTIPLE` ("Condividi con Keyplate" per PDF e immagini)
-  - [ ] Instradamento automatico della telemetria SNMP/discovery su `/api/proxy/snmp` su Android (risolve `os error 1`)
-  - [ ] Note HTTPS per chi utilizza il Web Share Target via PWA
+- [x] **Step 3 — Android Nativo & Condivisione**
+  - [x] Richiesta esplicita delle autorizzazioni runtime per rete LAN (`NEARBY_WIFI_DEVICES`) e notifiche (`POST_NOTIFICATIONS`) + Adaptive Icons con safe zone al 62%
+  - [x] Intent-filter nativi `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_VIEW` ("Condividi con Keyplate" per PDF e immagini con copia sicura da `content://`)
+  - [x] Instradamento automatico di telemetria SNMP e scansione LAN su `/api/proxy/snmp` e `/api/proxy/discover` su Android (risolve `os error 1`)
+  - [x] Note HTTPS per chi utilizza il Web Share Target via PWA nelle Impostazioni
 - [ ] **Step 4 — Wizard Stampante Virtuale IPP Cross-OS**
   - [ ] Rilevamento automatico OS/versione e coda Hold Queue con nome personalizzabile dalle Impostazioni o via script
   - [ ] **Windows**: creazione automatica via `Add-Printer` + `Microsoft IPP Class Driver`
   - [ ] **macOS & Linux**: configurazione automatica CUPS via `lpadmin` (`-m everywhere`)
   - [ ] **Android & Discovery LAN**: annuncio mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) dallo spooler + flusso guidato mobile
+- [ ] **Step 4b — Installer Desktop Personalizzato & Setup Animato**
+  - [ ] Installer Windows NSIS brandizzato Keyplate (grafica dedicata ad alta definizione, opzione icona Desktop, associazioni file e aggancio Stampante Virtuale IPP) e layout DMG curato su macOS
+  - [ ] Setup iniziale desktop animato (WelcomeWizard) con anteprima interattiva Base vs Esperto e transizioni tipografiche CMYK fluide
 - [ ] **Step 5 — Notifiche Locali & Catalogo Stampanti**
   - [ ] Avvisi su Desktop e Android per job completati, errori stampa/SNMP e nuovi documenti in Hold Queue
   - [ ] Profili hardware community (`printers/*.yaml`) per Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox e Kyocera ECOSYS

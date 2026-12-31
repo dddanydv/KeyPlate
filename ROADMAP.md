@@ -27,16 +27,19 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
   - [x] High-contrast neutral studio surfaces with 2px CMYK registration hairline and cohesive sidebar navigation icons
   - [x] Zero-flicker GPU-accelerated liquid-glass toner vials and aligned paper tray stack on Dashboard
   - [x] Precision Maintenance console with radial wear gauges, calibrated rulers, and interactive Service Priority bar
-- [ ] **Step 3 — Android Native Integration & Sharing**
-  - [ ] Explicit runtime permission requests for LAN access and notifications
-  - [ ] Native Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` intent filters ("Share with Keyplate" for PDFs and images)
-  - [ ] Automatic SNMP/discovery routing through `/api/proxy/snmp` on Android (eliminates UDP `os error 1`)
-  - [ ] HTTPS deployment notes for PWA Web Share Target
+- [x] **Step 3 — Android Native Integration & Sharing**
+  - [x] Explicit runtime permission requests for LAN access (`NEARBY_WIFI_DEVICES`) and notifications (`POST_NOTIFICATIONS`) + 62% safe-zone Adaptive Icons
+  - [x] Native Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_VIEW` intent filters ("Share with Keyplate" for PDFs and images with safe `content://` inbox copy)
+  - [x] Automatic SNMP & LAN discovery routing through `/api/proxy/snmp` and `/api/proxy/discover` on Android (eliminates UDP `os error 1`)
+  - [x] HTTPS deployment notes for PWA Web Share Target in Settings
 - [ ] **Step 4 — Cross-OS Virtual IPP Hold Queue Wizard**
   - [ ] Automatic OS & version detection with custom queue naming from Settings or helper scripts
   - [ ] **Windows**: automated `Add-Printer` + `Microsoft IPP Class Driver`
   - [ ] **macOS & Linux**: automated CUPS queue via `lpadmin` (`-m everywhere`)
   - [ ] **Android & Zero-Config LAN**: mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) announcement from `keyplate-spooler` + guided mobile flow
+- [ ] **Step 4b — Branded Desktop Installer & Animated First-Run Setup**
+  - [ ] Custom branded Windows NSIS installer (high-res Keyplate visuals, optional desktop shortcut, file associations, and Virtual IPP hook) & polished macOS DMG layout
+  - [ ] Enhanced animated first-run desktop onboarding (WelcomeWizard) with live Basic vs Expert preview and smooth typographic CMYK transitions
 - [ ] **Step 5 — Local Notifications & Printer Catalog Expansion**
   - [ ] Desktop & Android alerts for completed jobs, print/SNMP errors, and incoming Hold Queue documents
   - [ ] Community YAML hardware profiles (`printers/*.yaml`) for Brother, HP LaserJet, Canon, Epson WorkForce, Ricoh IM, Xerox, and Kyocera ECOSYS

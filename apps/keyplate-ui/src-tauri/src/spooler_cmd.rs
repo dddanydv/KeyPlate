@@ -552,6 +552,35 @@ pub async fn proxy_snmp_via_spooler(
         .map_err(|e| format!("risposta proxy SNMP non valida: {e}"))
 }
 
+pub async fn proxy_discover_via_spooler(
+    subnet: Option<&str>,
+    community: &str,
+) -> Result<Vec<keyplate_net::DiscoveredPrinter>, String> {
+    let cfg = load_or_create_config().spooler;
+    if !cfg.enabled {
+        return Err("Spooler non attivo".to_string());
+    }
+    let base = clean_base_url(&cfg.url)?;
+    let client = build_http_client(18)?;
+    let mut query: Vec<(&str, &str)> = vec![("community", community)];
+    if let Some(sub) = subnet.map(str::trim).filter(|s| !s.is_empty()) {
+        query.push(("subnet", sub));
+    }
+    let resp = apply_token(
+        client
+            .get(format!("{base}/api/proxy/discover"))
+            .query(&query),
+        &cfg.token,
+    )
+    .send()
+    .await
+    .map_err(|e| format!("proxy discovery spooler non raggiungibile: {e}"))?;
+    let resp = check_response(resp).await?;
+    resp.json::<Vec<keyplate_net::DiscoveredPrinter>>()
+        .await
+        .map_err(|e| format!("risposta proxy discovery non valida: {e}"))
+}
+
 #[tauri::command]
 pub async fn spooler_auth_me(
     url_override: Option<String>,

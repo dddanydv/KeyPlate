@@ -241,11 +241,42 @@ pub async fn test_printer_connection(
         if c.is_empty() { "public" } else { c }
     };
 
-    let (snmp_ok, mut model, serial_number) =
-        match fetch_printer_telemetry(&ip_trim, comm, Duration::from_secs(3)).await {
-            Ok(t) => (true, t.model, t.serial_number),
-            Err(_) => (false, None, None),
-        };
+    let sp = load_or_create_config().spooler;
+    let snmp_tel = {
+        #[cfg(target_os = "android")]
+        {
+            if sp.enabled {
+                match crate::spooler_cmd::proxy_snmp_via_spooler(&ip_trim, comm).await {
+                    Ok(t) => Ok(t),
+                    Err(_) => fetch_printer_telemetry(&ip_trim, comm, Duration::from_secs(3))
+                        .await
+                        .map_err(|e| e.to_string()),
+                }
+            } else {
+                fetch_printer_telemetry(&ip_trim, comm, Duration::from_secs(3))
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            match fetch_printer_telemetry(&ip_trim, comm, Duration::from_secs(3)).await {
+                Ok(t) => Ok(t),
+                Err(e) => {
+                    if sp.enabled {
+                        crate::spooler_cmd::proxy_snmp_via_spooler(&ip_trim, comm).await
+                    } else {
+                        Err(e.to_string())
+                    }
+                }
+            }
+        }
+    };
+
+    let (snmp_ok, mut model, serial_number) = match snmp_tel {
+        Ok(t) => (true, t.model, t.serial_number),
+        Err(_) => (false, None, None),
+    };
 
     if is_ipp {
         match probe_ipp_printer(&ip_trim, eff_ipp_port, ipp_path.as_deref()).await {
@@ -354,9 +385,30 @@ pub async fn discover_printers_in_subnet(
         let c = community.trim();
         if c.is_empty() { "public" } else { c }
     };
-    discover_printers(clean_subnet.as_deref(), comm)
-        .await
-        .map_err(|e| e.to_string())
+
+    let sp = load_or_create_config().spooler;
+    #[cfg(target_os = "android")]
+    if sp.enabled
+        && let Ok(found) =
+            crate::spooler_cmd::proxy_discover_via_spooler(clean_subnet.as_deref(), comm).await
+    {
+        return Ok(found);
+    }
+
+    match discover_printers(clean_subnet.as_deref(), comm).await {
+        Ok(found) => Ok(found),
+        Err(direct_err) => {
+            #[cfg(not(target_os = "android"))]
+            if sp.enabled
+                && let Ok(found) =
+                    crate::spooler_cmd::proxy_discover_via_spooler(clean_subnet.as_deref(), comm)
+                        .await
+            {
+                return Ok(found);
+            }
+            Err(direct_err.to_string())
+        }
+    }
 }
 
 #[tauri::command]

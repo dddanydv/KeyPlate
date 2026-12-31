@@ -214,6 +214,11 @@ export async function takePendingOpenFile(): Promise<string | null> {
   return invoke<string | null>("take_pending_open_file");
 }
 
+export async function takePendingSharedFiles(): Promise<string[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<string[]>("take_pending_shared_files");
+}
+
 export interface CalibrationSheetRequest {
   printer_id: string | null;
   paper: string;

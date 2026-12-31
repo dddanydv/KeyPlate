@@ -1010,6 +1010,13 @@
                 </div>
                 <span class="active-badge">{t("settings_ui.active_badge")}</span>
               </div>
+              <div class="setting-row">
+                <div style="min-width:0;flex:1;">
+                  <strong>{t("settings_ui.pwa_https_title")}</strong>
+                  <p class="muted small">{t("settings_ui.pwa_https_desc")}</p>
+                </div>
+                <span class="soon-badge">{t("settings_ui.pwa_https_badge")}</span>
+              </div>
             </div>
           {/if}
 
@@ -1031,6 +1038,13 @@
                   </div>
                 </div>
                 <span class="active-badge">{t("settings_ui.active_badge")}</span>
+              </div>
+              <div class="setting-row">
+                <div style="min-width:0;flex:1;">
+                  <strong>{t("settings_ui.pwa_https_title")}</strong>
+                  <p class="muted small">{t("settings_ui.pwa_https_desc")}</p>
+                </div>
+                <span class="soon-badge">{t("settings_ui.pwa_https_badge")}</span>
               </div>
             </div>
           {/if}

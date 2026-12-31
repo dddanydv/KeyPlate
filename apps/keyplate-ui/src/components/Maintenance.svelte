@@ -83,7 +83,15 @@
     return [...nonToner]
       .filter((u) => u.percent != null)
       .sort((a, b) => (a.percent ?? 100) - (b.percent ?? 100))
-      .slice(0, 3);
+      .slice(0, 3)
+      .map((u) => ({
+        index: u.index,
+        tone: unitTone(u),
+        pct: Math.max(0, Math.min(100, u.percent ?? 0)),
+        color: unitChannelColor(u),
+        name: shortUnitName(u),
+        category: unitCategory(u),
+      }));
   });
 
   const colorRatioPct = $derived.by(() => {
@@ -182,17 +190,15 @@
       <div class="priority-bar">
         <span class="p-kicker">{t("maintenance.priority_title")}</span>
         <div class="p-items">
-          {#each priorityUnits as u (u.index)}
-            {@const tone = unitTone(u)}
-            {@const p = Math.max(0, Math.min(100, u.percent ?? 0))}
+          {#each priorityUnits as item (item.index)}
             <button
               type="button"
-              class={["p-chip", tone]}
-              onclick={() => (activeFilter = unitCategory(u))}
+              class={["p-chip", item.tone]}
+              onclick={() => (activeFilter = item.category)}
             >
-              <i style:background={unitChannelColor(u)}></i>
-              <span class="p-name">{shortUnitName(u)}</span>
-              <strong class={["mono p-pct", tone]}>{p}%</strong>
+              <i style:background={item.color}></i>
+              <span class="p-name">{item.name}</span>
+              <strong class={["mono p-pct", item.tone]}>{item.pct}%</strong>
             </button>
           {/each}
         </div>
