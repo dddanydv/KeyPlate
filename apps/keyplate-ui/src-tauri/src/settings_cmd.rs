@@ -71,6 +71,24 @@ pub struct AppDiagnosticsDto {
     pub printers_count: usize,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct VirtualIppHostInfoDto {
+    pub os: String,
+    pub os_label: String,
+    pub arch: String,
+    pub can_auto_install: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VirtualIppInstallResultDto {
+    pub ok: bool,
+    pub os: String,
+    pub queue_name: String,
+    pub ipp_url: String,
+    pub message: String,
+    pub manual_command: String,
+}
+
 #[tauri::command]
 pub fn save_printer_profile(
     profile: PrinterProfileInput,
@@ -504,5 +522,221 @@ fn slugify(raw: &str) -> String {
         "printer".to_string()
     } else {
         trimmed
+    }
+}
+
+#[tauri::command]
+pub fn get_virtual_ipp_host_info() -> VirtualIppHostInfoDto {
+    let (os, os_label, can_auto_install) = if cfg!(target_os = "windows") {
+        ("windows", "Windows", true)
+    } else if cfg!(target_os = "macos") {
+        ("macos", "macOS", true)
+    } else if cfg!(target_os = "linux") {
+        ("linux", "Linux", true)
+    } else if cfg!(target_os = "android") {
+        ("android", "Android", false)
+    } else if cfg!(target_os = "ios") {
+        ("ios", "iOS / iPadOS", false)
+    } else {
+        (std::env::consts::OS, std::env::consts::OS, false)
+    };
+
+    VirtualIppHostInfoDto {
+        os: os.to_string(),
+        os_label: os_label.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        can_auto_install,
+    }
+}
+
+fn sanitize_queue_display_name(raw: &str) -> String {
+    let clean: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '"' | '\'' | '`' | '$' | ';' | '|' | '&' | '<' | '>'))
+        .take(64)
+        .collect();
+    if clean.is_empty() {
+        "Keyplate Studio Hold".to_string()
+    } else {
+        clean
+    }
+}
+
+fn normalize_ipp_endpoint_url(raw: &str, as_http: bool) -> Result<String, String> {
+    let mut u = raw.trim().trim_end_matches('/').to_string();
+    if u.is_empty() {
+        return Err("URL IPP mancante".to_string());
+    }
+    if !u.starts_with("http://")
+        && !u.starts_with("https://")
+        && !u.starts_with("ipp://")
+        && !u.starts_with("ipps://")
+    {
+        u = format!("http://{u}");
+    }
+    if !u.ends_with("/ipp/print") && !u.ends_with("/ipp/printer") && !u.ends_with("/ipp") {
+        u.push_str("/ipp/print");
+    }
+    if as_http {
+        if let Some(rest) = u.strip_prefix("ipp://") {
+            u = format!("http://{rest}");
+        } else if let Some(rest) = u.strip_prefix("ipps://") {
+            u = format!("https://{rest}");
+        }
+    } else if let Some(rest) = u.strip_prefix("http://") {
+        u = format!("ipp://{rest}");
+    } else if let Some(rest) = u.strip_prefix("https://") {
+        u = format!("ipps://{rest}");
+    }
+    Ok(u)
+}
+
+#[tauri::command]
+pub async fn install_virtual_ipp_printer(
+    queue_name: String,
+    ipp_url: String,
+) -> Result<VirtualIppInstallResultDto, String> {
+    let clean_name = sanitize_queue_display_name(&queue_name);
+    let http_url = normalize_ipp_endpoint_url(&ipp_url, true)?;
+    let ipp_proto_url = normalize_ipp_endpoint_url(&ipp_url, false)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        let manual_command = format!(
+            "Add-Printer -Name \"{clean_name}\" -PortName \"{http_url}\" -DriverName \"Microsoft IPP Class Driver\""
+        );
+        let name_ps = clean_name.clone();
+        let url_ps = http_url.clone();
+        let manual_clone = manual_command.clone();
+
+        tokio::task::spawn_blocking(move || {
+            let script = format!(
+                concat!(
+                    "$ErrorActionPreference = 'Stop'; ",
+                    "$name = '{name}'; $url = '{url}'; ",
+                    "$existing = Get-Printer -Name $name -ErrorAction SilentlyContinue; ",
+                    "if ($existing) {{ Remove-Printer -Name $name -ErrorAction SilentlyContinue }}; ",
+                    "try {{ ",
+                    "  if (-not (Get-PrinterDriver -Name 'Microsoft IPP Class Driver' -ErrorAction SilentlyContinue)) {{ ",
+                    "    Add-PrinterDriver -Name 'Microsoft IPP Class Driver' -ErrorAction SilentlyContinue | Out-Null ",
+                    "  }}; ",
+                    "  Add-Printer -Name $name -PortName $url -DriverName 'Microsoft IPP Class Driver' | Out-Null; ",
+                    "  Write-Output 'OK_CLASS_DRIVER' ",
+                    "}} catch {{ ",
+                    "  try {{ ",
+                    "    Add-Printer -IppURL $url | Out-Null; ",
+                    "    Write-Output 'OK_IPP_URL' ",
+                    "  }} catch {{ ",
+                    "    Write-Error $_.Exception.Message; exit 1 ",
+                    "  }} ",
+                    "}}"
+                ),
+                name = name_ps.replace('\'', "''"),
+                url = url_ps.replace('\'', "''")
+            );
+
+            let out = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
+                .output()
+                .map_err(|e| format!("impossibile avviare PowerShell: {e}"))?;
+
+            if out.status.success() {
+                Ok(VirtualIppInstallResultDto {
+                    ok: true,
+                    os: "windows".to_string(),
+                    queue_name: name_ps.clone(),
+                    ipp_url: url_ps,
+                    message: format!("Stampante virtuale '{name_ps}' installata su Windows."),
+                    manual_command: manual_clone,
+                })
+            } else {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let detail = if !stderr.is_empty() { stderr } else { stdout };
+                Ok(VirtualIppInstallResultDto {
+                    ok: false,
+                    os: "windows".to_string(),
+                    queue_name: name_ps,
+                    ipp_url: url_ps,
+                    message: format!(
+                        "Installazione non completata (esegui PowerShell come Amministratore se richiesto): {detail}"
+                    ),
+                    manual_command: manual_clone,
+                })
+            }
+        })
+        .await
+        .map_err(|e| format!("errore thread installazione IPP: {e}"))?
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let os = if cfg!(target_os = "macos") { "macos" } else { "linux" };
+        let cups_id = slugify(&clean_name).replace('-', "_");
+        let manual_command = format!(
+            "lpadmin -p {cups_id} -E -v \"{ipp_proto_url}\" -m everywhere -D \"{clean_name}\" -L \"Keyplate LAN Spooler\""
+        );
+        let name_c = clean_name.clone();
+        let url_c = ipp_proto_url.clone();
+        let manual_clone = manual_command.clone();
+
+        tokio::task::spawn_blocking(move || {
+            let out = std::process::Command::new("lpadmin")
+                .args([
+                    "-p",
+                    &cups_id,
+                    "-E",
+                    "-v",
+                    &url_c,
+                    "-m",
+                    "everywhere",
+                    "-D",
+                    &name_c,
+                    "-L",
+                    "Keyplate LAN Spooler",
+                ])
+                .output()
+                .map_err(|e| format!("lpadmin (CUPS) non disponibile: {e}"))?;
+
+            if out.status.success() {
+                Ok(VirtualIppInstallResultDto {
+                    ok: true,
+                    os: os.to_string(),
+                    queue_name: name_c.clone(),
+                    ipp_url: url_c,
+                    message: format!("Stampante virtuale '{name_c}' installata in CUPS ({cups_id})."),
+                    manual_command: manual_clone,
+                })
+            } else {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                Ok(VirtualIppInstallResultDto {
+                    ok: false,
+                    os: os.to_string(),
+                    queue_name: name_c,
+                    ipp_url: url_c,
+                    message: format!(
+                        "CUPS ha rifiutato il comando (prova con sudo dal terminale): {stderr}"
+                    ),
+                    manual_command: format!("sudo {manual_clone}"),
+                })
+            }
+        })
+        .await
+        .map_err(|e| format!("errore thread lpadmin: {e}"))?
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        Ok(VirtualIppInstallResultDto {
+            ok: false,
+            os: std::env::consts::OS.to_string(),
+            queue_name: clean_name,
+            ipp_url: ipp_proto_url.clone(),
+            message: format!(
+                "Su mobile aggiungi '{ipp_proto_url}' dal Servizio di stampa predefinito (oppure usa la scoperta mDNS automatica / Condividi con Keyplate)."
+            ),
+            manual_command: http_url,
+        })
     }
 }

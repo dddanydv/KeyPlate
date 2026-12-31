@@ -435,6 +435,8 @@ pub fn run() {
             settings_cmd::inspect_ppd_meta,
             settings_cmd::list_printer_catalog,
             settings_cmd::get_app_diagnostics,
+            settings_cmd::get_virtual_ipp_host_info,
+            settings_cmd::install_virtual_ipp_printer,
             settings_cmd::clear_job_history,
             spooler_cmd::get_spooler_config,
             spooler_cmd::save_spooler_config,

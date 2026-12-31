@@ -29,6 +29,8 @@
     discoverPrintersInSubnet,
     getAppDiagnostics,
     getJobHistory,
+    getVirtualIppHostInfo,
+    installVirtualIppPrinter,
     inspectPpdMeta,
     listIccProfiles,
     listPrinterCatalog,
@@ -43,6 +45,8 @@
     type PpdMetaDto,
     type PrinterModelSpecDto,
     type UpdateCheckDto,
+    type VirtualIppHostInfoDto,
+    type VirtualIppInstallResultDto,
   } from "../lib/settingsApi";
 
   const APP_VERSION = "1.0.0";
@@ -118,13 +122,46 @@
   let spoolMsg = $state<string | null>(null);
   let spoolErr = $state<string | null>(null);
   let ippUrlCopied = $state(false);
+  let ippQueueName = $state("Keyplate Studio Hold");
+  let ippHostInfo = $state<VirtualIppHostInfoDto>({
+    os: "windows",
+    os_label: "Windows",
+    arch: "desktop",
+    can_auto_install: false,
+  });
+  let ippGuideOs = $state<"windows" | "macos" | "linux" | "android">("windows");
+  let ippInstalling = $state(false);
+  let ippInstallRes = $state<VirtualIppInstallResultDto | null>(null);
+  let ippCmdCopied = $state(false);
 
   const virtualIppUrl = $derived(
     `${(spoolUrl.trim() || "http://127.0.0.1:8740").replace(/\/+$/, "")}/ipp/print`
   );
+  const virtualIppProtoUrl = $derived(
+    virtualIppUrl.replace(/^https:\/\//i, "ipps://").replace(/^http:\/\//i, "ipp://")
+  );
   const openApiUrl = $derived(
     `${(spoolUrl.trim() || "http://127.0.0.1:8740").replace(/\/+$/, "")}/api/openapi.json`
   );
+
+  const ippQueueSlug = $derived.by(() => {
+    const clean = (ippQueueName.trim() || "Keyplate Studio Hold")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    return clean || "keyplate_studio_hold";
+  });
+
+  const ippManualCmd = $derived.by(() => {
+    const safeName = (ippQueueName.trim() || "Keyplate Studio Hold").replace(/"/g, "");
+    if (ippGuideOs === "windows") {
+      return `Add-Printer -Name "${safeName}" -PortName "${virtualIppUrl}" -DriverName "Microsoft IPP Class Driver"`;
+    }
+    if (ippGuideOs === "macos" || ippGuideOs === "linux") {
+      return `lpadmin -p ${ippQueueSlug} -E -v "${virtualIppProtoUrl}" -m everywhere -D "${safeName}" -L "Keyplate LAN Spooler"`;
+    }
+    return virtualIppProtoUrl;
+  });
 
   async function copyVirtualIppUrl() {
     try {
@@ -133,6 +170,38 @@
       setTimeout(() => (ippUrlCopied = false), 1800);
     } catch {
       // ignore
+    }
+  }
+
+  async function copyIppManualCmd() {
+    try {
+      await navigator.clipboard.writeText(ippManualCmd);
+      ippCmdCopied = true;
+      setTimeout(() => (ippCmdCopied = false), 1800);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleInstallVirtualIpp() {
+    ippInstalling = true;
+    ippInstallRes = null;
+    try {
+      ippInstallRes = await installVirtualIppPrinter(
+        ippQueueName.trim() || "Keyplate Studio Hold",
+        virtualIppUrl
+      );
+    } catch (e) {
+      ippInstallRes = {
+        ok: false,
+        os: ippHostInfo.os,
+        queue_name: ippQueueName,
+        ipp_url: virtualIppUrl,
+        message: reportError("VirtualIPP", e, false).summary,
+        manual_command: ippManualCmd,
+      };
+    } finally {
+      ippInstalling = false;
     }
   }
 
@@ -481,13 +550,25 @@
     if (initial) loadIntoEditor(initial);
     else startNewPrinter();
 
-    const [iccs, diag, hist, sp, cat] = await Promise.all([
+    const [iccs, diag, hist, sp, cat, hostInfo] = await Promise.all([
       listIccProfiles().catch(() => []),
       getAppDiagnostics().catch(() => null),
       getJobHistory().catch(() => ({ records: [] })),
       getSpoolerConfig().catch(() => null),
       listPrinterCatalog().catch(() => []),
+      getVirtualIppHostInfo().catch(() => null),
     ]);
+    if (hostInfo) {
+      ippHostInfo = hostInfo;
+      if (
+        hostInfo.os === "windows" ||
+        hostInfo.os === "macos" ||
+        hostInfo.os === "linux" ||
+        hostInfo.os === "android"
+      ) {
+        ippGuideOs = hostInfo.os;
+      }
+    }
     iccProfiles = iccs;
     diagnostics = diag;
     historyRecords = [...hist.records].reverse();
@@ -997,18 +1078,98 @@
 
           {#if spoolEnabled}
             <div class="group-card">
-              <div class="setting-row">
-                <div style="min-width:0;flex:1;">
-                  <strong>{t("settings_ui.virtual_ipp_title")}</strong>
-                  <p class="muted small">{t("settings_ui.virtual_ipp_desc")}</p>
-                  <div class="ipp-url-box">
-                    <code class="mono">{virtualIppUrl}</code>
-                    <button type="button" class="btn secondary sm" onclick={copyVirtualIppUrl}>
-                      {ippUrlCopied ? t("settings_ui.virtual_ipp_copied") : t("common.copy")}
-                    </button>
+              <div class="ipp-wizard">
+                <div class="ipp-wiz-head">
+                  <div style="min-width:0;flex:1;">
+                    <strong>{t("settings_ui.virtual_ipp_title")}</strong>
+                    <p class="muted small">{t("settings_ui.virtual_ipp_desc")}</p>
+                  </div>
+                  <div class="ipp-badges">
+                    <span class="active-badge">{t("settings_ui.ipp_mdns_badge")}</span>
+                    <span class="soon-badge mono">
+                      {t("settings_ui.ipp_detected_os", { os: ippHostInfo.os_label })}
+                    </span>
                   </div>
                 </div>
-                <span class="active-badge">{t("settings_ui.active_badge")}</span>
+
+                <div class="ipp-wiz-controls">
+                  <label class="f-field" style="flex:1 1 220px;">
+                    <span>{t("settings_ui.ipp_queue_name_label")}</span>
+                    <input
+                      type="text"
+                      placeholder={t("settings_ui.ipp_queue_name_ph")}
+                      bind:value={ippQueueName}
+                    />
+                  </label>
+
+                  {#if ippHostInfo.can_auto_install}
+                    <button
+                      type="button"
+                      class="btn primary sm"
+                      disabled={ippInstalling}
+                      onclick={handleInstallVirtualIpp}
+                    >
+                      {ippInstalling
+                        ? t("settings_ui.ipp_installing_btn")
+                        : t("settings_ui.ipp_install_btn", { os: ippHostInfo.os_label })}
+                    </button>
+                  {/if}
+                </div>
+
+                <div class="ipp-url-box">
+                  <code class="mono">{virtualIppUrl}</code>
+                  <button type="button" class="btn secondary sm" onclick={copyVirtualIppUrl}>
+                    {ippUrlCopied ? t("settings_ui.virtual_ipp_copied") : t("common.copy")}
+                  </button>
+                </div>
+
+                {#if ippInstallRes}
+                  <div class={["banner", ippInstallRes.ok ? "ok" : "err"]}>
+                    {ippInstallRes.message}
+                  </div>
+                {/if}
+
+                <details class="lan-fold">
+                  <summary>{t("settings_ui.ipp_manual_summary")}</summary>
+                  <div class="ipp-os-guide">
+                    <div class="tag-pair">
+                      {#each [
+                        { id: "windows", label: "Windows" },
+                        { id: "macos", label: "macOS" },
+                        { id: "linux", label: "Linux" },
+                        { id: "android", label: "Android" },
+                      ] as target (target.id)}
+                        <button
+                          type="button"
+                          class={["mini-pill pill-btn", { active: ippGuideOs === target.id }]}
+                          onclick={() => {
+                            ippGuideOs = target.id as "windows" | "macos" | "linux" | "android";
+                            ippCmdCopied = false;
+                          }}
+                        >
+                          {target.label}
+                        </button>
+                      {/each}
+                    </div>
+
+                    <p class="muted small no-m">
+                      {#if ippGuideOs === "windows"}
+                        {t("settings_ui.ipp_win_hint")}
+                      {:else if ippGuideOs === "android"}
+                        {t("settings_ui.ipp_android_hint")}
+                      {:else}
+                        {t("settings_ui.ipp_unix_hint")}
+                      {/if}
+                    </p>
+
+                    <div class="ipp-url-box">
+                      <code class="mono">{ippManualCmd}</code>
+                      <button type="button" class="btn secondary sm" onclick={copyIppManualCmd}>
+                        {ippCmdCopied ? t("settings_ui.ipp_cmd_copied") : t("settings_ui.ipp_copy_cmd")}
+                      </button>
+                    </div>
+                  </div>
+                </details>
               </div>
               <div class="setting-row">
                 <div style="min-width:0;flex:1;">
@@ -1832,8 +1993,45 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
+  .ipp-wizard {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ipp-wiz-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .ipp-wiz-head p {
+    margin: 3px 0 0;
+    line-height: 1.4;
+  }
+  .ipp-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .ipp-wiz-controls {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .ipp-os-guide {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
   .ipp-url-box {
-    margin-top: 8px;
+    margin-top: 2px;
     display: flex;
     align-items: center;
     gap: 8px;

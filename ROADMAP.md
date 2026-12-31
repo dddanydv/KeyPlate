@@ -32,11 +32,11 @@ This document outlines the planned development milestones for **Keyplate** (`v1.
   - [x] Native Android `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_VIEW` intent filters ("Share with Keyplate" for PDFs and images with safe `content://` inbox copy)
   - [x] Automatic SNMP & LAN discovery routing through `/api/proxy/snmp` and `/api/proxy/discover` on Android (eliminates UDP `os error 1`)
   - [x] HTTPS deployment notes for PWA Web Share Target in Settings
-- [ ] **Step 4 — Cross-OS Virtual IPP Hold Queue Wizard**
-  - [ ] Automatic OS & version detection with custom queue naming from Settings or helper scripts
-  - [ ] **Windows**: automated `Add-Printer` + `Microsoft IPP Class Driver`
-  - [ ] **macOS & Linux**: automated CUPS queue via `lpadmin` (`-m everywhere`)
-  - [ ] **Android & Zero-Config LAN**: mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) announcement from `keyplate-spooler` + guided mobile flow
+- [x] **Step 4 — Cross-OS Virtual IPP Hold Queue Wizard**
+  - [x] Automatic OS detection with custom queue naming in Settings + standalone scripts (`scripts/install-virtual-ipp.ps1`, `scripts/install-virtual-ipp.sh`)
+  - [x] **Windows**: automated 1-click `Add-Printer` + `Microsoft IPP Class Driver` (with Windows 11 `-IppURL` fallback)
+  - [x] **macOS & Linux**: automated CUPS driverless queue via `lpadmin -m everywhere`
+  - [x] **Android & Zero-Config LAN**: RFC 6762/6763 mDNS / DNS-SD (`_ipp._tcp`, `_universal._sub._ipp._tcp`, `rp=ipp/print`) responder built into `keyplate-spooler` + guided mobile setup
 - [ ] **Step 4b — Branded Desktop Installer & Animated First-Run Setup**
   - [ ] Custom branded Windows NSIS installer (high-res Keyplate visuals, optional desktop shortcut, file associations, and Virtual IPP hook) & polished macOS DMG layout
   - [ ] Enhanced animated first-run desktop onboarding (WelcomeWizard) with live Basic vs Expert preview and smooth typographic CMYK transitions

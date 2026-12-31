@@ -250,3 +250,62 @@ export async function checkAppUpdate(currentVersion: string): Promise<UpdateChec
     releaseUrl: data.html_url,
   };
 }
+
+export interface VirtualIppHostInfoDto {
+  os: "windows" | "macos" | "linux" | "android" | "ios" | string;
+  os_label: string;
+  arch: string;
+  can_auto_install: boolean;
+}
+
+export interface VirtualIppInstallResultDto {
+  ok: boolean;
+  os: string;
+  queue_name: string;
+  ipp_url: string;
+  message: string;
+  manual_command: string;
+}
+
+function detectBrowserHostInfo(): VirtualIppHostInfoDto {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : "";
+  if (ua.includes("android")) {
+    return { os: "android", os_label: "Android", arch: "mobile", can_auto_install: false };
+  }
+  if (ua.includes("iphone") || ua.includes("ipad")) {
+    return { os: "ios", os_label: "iOS / iPadOS", arch: "mobile", can_auto_install: false };
+  }
+  if (ua.includes("mac os") || ua.includes("macintosh")) {
+    return { os: "macos", os_label: "macOS", arch: "desktop", can_auto_install: false };
+  }
+  if (ua.includes("linux")) {
+    return { os: "linux", os_label: "Linux", arch: "desktop", can_auto_install: false };
+  }
+  return { os: "windows", os_label: "Windows", arch: "desktop", can_auto_install: false };
+}
+
+export async function getVirtualIppHostInfo(): Promise<VirtualIppHostInfoDto> {
+  if (!isTauriRuntime()) return detectBrowserHostInfo();
+  return invoke<VirtualIppHostInfoDto>("get_virtual_ipp_host_info");
+}
+
+export async function installVirtualIppPrinter(
+  queueName: string,
+  ippUrl: string
+): Promise<VirtualIppInstallResultDto> {
+  if (!isTauriRuntime()) {
+    const host = detectBrowserHostInfo();
+    return {
+      ok: false,
+      os: host.os,
+      queue_name: queueName,
+      ipp_url: ippUrl,
+      message: "Run the command below on your computer, or open the Keyplate desktop app for 1-click installation.",
+      manual_command: ippUrl,
+    };
+  }
+  return invoke<VirtualIppInstallResultDto>("install_virtual_ipp_printer", {
+    queueName,
+    ippUrl,
+  });
+}

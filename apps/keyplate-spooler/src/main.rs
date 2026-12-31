@@ -2,6 +2,7 @@ mod accounting;
 mod auth;
 mod hotfolder;
 mod ipp_server;
+mod mdns;
 mod mobile_ui;
 mod model;
 mod openapi;
@@ -79,6 +80,14 @@ struct Cli {
     /// Nome pubblicizzato dalla Stampante Virtuale IPP (/ipp/print -> Hold Queue).
     #[arg(long, env = "KEYPLATE_IPP_NAME", default_value = "Keyplate Studio Hold")]
     ipp_name: String,
+
+    /// Disabilita l'annuncio zero-config mDNS / DNS-SD (_ipp._tcp) sulla rete locale.
+    #[arg(long, env = "KEYPLATE_MDNS_DISABLE", default_value_t = false)]
+    no_mdns: bool,
+
+    /// Hostname .local opzionale pubblicizzato via mDNS (default: hostname macchina).
+    #[arg(long, env = "KEYPLATE_MDNS_HOST")]
+    mdns_host: Option<String>,
 
     /// URL webhook opzionale notificato su job.created, job.printed e job.error.
     #[arg(long, env = "KEYPLATE_WEBHOOK_URL")]
@@ -1476,7 +1485,21 @@ async fn main() -> anyhow::Result<()> {
         webhooks::run_webhook_worker(wh_store, wh_rx).await;
     });
 
-    let ipp = IppVirtualPrinter::new(cli.ipp_name);
+    let ipp = IppVirtualPrinter::new(cli.ipp_name.clone());
+    if !cli.no_mdns
+        && let Some(lan_ip) = mdns::detect_lan_ipv4(cli.bind)
+    {
+        let mdns_cfg = mdns::MdnsConfig {
+            instance_name: ipp.printer_name().to_string(),
+            host_label: cli.mdns_host.unwrap_or_else(mdns::default_host_label),
+            ipv4: lan_ip,
+            port: cli.bind.port(),
+            uuid: Uuid::new_v4().to_string(),
+        };
+        tokio::spawn(async move {
+            mdns::run_mdns_responder(mdns_cfg).await;
+        });
+    }
     let state = AppState {
         store,
         auth: auth.clone(),

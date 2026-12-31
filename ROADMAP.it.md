@@ -32,11 +32,11 @@ Questo documento descrive le tappe di sviluppo pianificate per **Keyplate** (`v1
   - [x] Intent-filter nativi `ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_VIEW` ("Condividi con Keyplate" per PDF e immagini con copia sicura da `content://`)
   - [x] Instradamento automatico di telemetria SNMP e scansione LAN su `/api/proxy/snmp` e `/api/proxy/discover` su Android (risolve `os error 1`)
   - [x] Note HTTPS per chi utilizza il Web Share Target via PWA nelle Impostazioni
-- [ ] **Step 4 — Wizard Stampante Virtuale IPP Cross-OS**
-  - [ ] Rilevamento automatico OS/versione e coda Hold Queue con nome personalizzabile dalle Impostazioni o via script
-  - [ ] **Windows**: creazione automatica via `Add-Printer` + `Microsoft IPP Class Driver`
-  - [ ] **macOS & Linux**: configurazione automatica CUPS via `lpadmin` (`-m everywhere`)
-  - [ ] **Android & Discovery LAN**: annuncio mDNS / DNS-SD (`_ipp._tcp`, `rp=ipp/print`) dallo spooler + flusso guidato mobile
+- [x] **Step 4 — Wizard Stampante Virtuale IPP Cross-OS**
+  - [x] Rilevamento automatico OS con nome coda personalizzabile in Impostazioni + script standalone (`scripts/install-virtual-ipp.ps1`, `scripts/install-virtual-ipp.sh`)
+  - [x] **Windows**: creazione automatica 1-clic via `Add-Printer` + `Microsoft IPP Class Driver` (con fallback `-IppURL` per Windows 11)
+  - [x] **macOS & Linux**: configurazione automatica CUPS driverless via `lpadmin -m everywhere`
+  - [x] **Android & Discovery LAN**: responder mDNS / DNS-SD RFC 6762/6763 (`_ipp._tcp`, `_universal._sub._ipp._tcp`, `rp=ipp/print`) integrato in `keyplate-spooler` + guida mobile
 - [ ] **Step 4b — Installer Desktop Personalizzato & Setup Animato**
   - [ ] Installer Windows NSIS brandizzato Keyplate (grafica dedicata ad alta definizione, opzione icona Desktop, associazioni file e aggancio Stampante Virtuale IPP) e layout DMG curato su macOS
   - [ ] Setup iniziale desktop animato (WelcomeWizard) con anteprima interattiva Base vs Esperto e transizioni tipografiche CMYK fluide
