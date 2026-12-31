@@ -769,7 +769,7 @@
         </div>
       </div>
       <div class="version mono">
-        Keyplate v1.0.0 {!isTauriRuntime() ? `· ${t("app.preview_badge")}` : ""}
+        Keyplate v1.1.0 {!isTauriRuntime() ? `· ${t("app.preview_badge")}` : ""}
       </div>
     </div>
   </aside>

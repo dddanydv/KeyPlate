@@ -55,7 +55,7 @@
     type VirtualIppInstallResultDto,
   } from "../lib/settingsApi";
 
-  const APP_VERSION = "1.0.0";
+  const APP_VERSION = "1.1.0";
   const ADV_PREF_KEY = "keyplate.settings.advanced";
 
   let {

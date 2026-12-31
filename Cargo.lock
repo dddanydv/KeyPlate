@@ -2389,7 +2389,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2408,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-color"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "image",
  "moxcms 0.7.11",
@@ -2418,7 +2418,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "keyplate-color",
  "keyplate-doc",
@@ -2435,7 +2435,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-doc"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "flate2",
  "image",
@@ -2447,7 +2447,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-job"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "keyplate-ppd",
  "thiserror 2.0.21",
@@ -2455,7 +2455,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-net"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -2465,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-ppd"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2473,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-scan"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -2484,7 +2484,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-sim"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-spooler"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "keyplate-ui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "image",
  "keyplate-color",
