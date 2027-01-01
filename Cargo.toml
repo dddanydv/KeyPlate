@@ -27,7 +27,7 @@ tracing-subscriber = "0.3"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 yaml_serde = "0.10"
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "fs", "io-util", "signal"] }
 clap = { version = "4", features = ["derive"] }
 moxcms = "0.7"
 image = "0.25"
@@ -41,3 +41,9 @@ keyplate-doc = { path = "crates/keyplate-doc" }
 keyplate-net = { path = "crates/keyplate-net" }
 keyplate-scan = { path = "crates/keyplate-scan" }
 keyplate-core = { path = "crates/keyplate-core" }
+
+[profile.release]
+debug = false
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

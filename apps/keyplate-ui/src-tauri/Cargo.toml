@@ -31,3 +31,9 @@ tokio.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+reqwest = { workspace = true, features = ["json", "rustls-tls"] }
+
+[target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
+reqwest = { workspace = true, features = ["json", "native-tls"] }

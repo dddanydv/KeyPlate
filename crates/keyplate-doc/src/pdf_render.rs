@@ -58,8 +58,20 @@ pub(crate) fn pdf_physical_layout(
     (vw, vh, eff_fit)
 }
 
+static RESOURCE_DIR_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Registra in modo thread-safe la cartella risorse dell'applicazione per trovare PDFium
+/// senza ricorrere a `std::env::set_var` in ambiente multithread.
+pub fn set_pdfium_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR_OVERRIDE.set(dir);
+}
+
 fn candidate_pdfium_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
+    if let Some(res_dir) = RESOURCE_DIR_OVERRIDE.get() {
+        dirs.push(res_dir.clone());
+        dirs.push(res_dir.join("resources"));
+    }
     if let Some(res_dir) = std::env::var_os("KEYPLATE_RESOURCE_DIR") {
         let p = PathBuf::from(res_dir);
         dirs.push(p.clone());

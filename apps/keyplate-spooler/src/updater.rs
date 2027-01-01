@@ -407,4 +407,25 @@ mod tests {
         let bad = vec![0u8; MIN_BINARY_BYTES + 16];
         assert!(validate_binary_header(&bad).is_err());
     }
+
+    #[tokio::test]
+    async fn spooler_http_client_supports_https_scheme() {
+        let client = build_http_client(1).expect("build client");
+        let err = client
+            .get("https://127.0.0.1:1/")
+            .send()
+            .await
+            .expect_err("loopback port 1 deve fallire");
+        let mut chain = err.to_string();
+        let mut src = std::error::Error::source(&err);
+        while let Some(s) = src {
+            chain.push_str(" | ");
+            chain.push_str(&s.to_string());
+            src = s.source();
+        }
+        assert!(
+            !chain.to_ascii_lowercase().contains("scheme is not http"),
+            "Backend TLS mancante in keyplate-spooler: {chain}"
+        );
+    }
 }

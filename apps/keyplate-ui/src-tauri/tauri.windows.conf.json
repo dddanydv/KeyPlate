@@ -6,9 +6,6 @@
     "windows": {
       "wix": {
         "language": "it-IT"
-      },
-      "nsis": {
-        "languages": ["Italian"]
       }
     }
   }

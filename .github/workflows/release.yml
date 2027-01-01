@@ -272,6 +272,13 @@ jobs:
               --out ../../dist-artifacts/Keyplate-android-arm64.apk \
               /tmp/keyplate-aligned.apk
             "$BUILD_TOOLS/apksigner" verify --verbose ../../dist-artifacts/Keyplate-android-arm64.apk
+            APK_BYTES=$(stat -c%s ../../dist-artifacts/Keyplate-android-arm64.apk)
+            APK_MB=$((APK_BYTES / 1048576))
+            echo "Signed Android APK size: ${APK_MB} MB (${APK_BYTES} bytes)"
+            if [ "$APK_MB" -gt 50 ]; then
+              echo "::error::Android APK (${APK_MB} MB) supera il limite di 50 MB!"
+              exit 1
+            fi
             rm -f /tmp/keyplate-release.jks /tmp/keyplate-aligned.apk
           else
             echo "WARNING: ANDROID_KEYSTORE_BASE64 not configured; falling back to debug APK."

@@ -429,10 +429,7 @@ pub fn run() {
             let res_dir = app.path().resource_dir().ok();
             state::init_app_paths(cfg_dir, res_dir.clone());
             if let Some(res) = res_dir {
-                // SAFETY: eseguito una sola volta nel thread principale prima dell'avvio dei task di stampa
-                unsafe {
-                    std::env::set_var("KEYPLATE_RESOURCE_DIR", &res);
-                }
+                keyplate_doc::set_pdfium_resource_dir(res);
             }
             #[cfg(target_os = "windows")]
             apply_native_windows_icon(app);

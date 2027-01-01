@@ -48,3 +48,4 @@ pub use vdp::{
 pub mod calibration;
 
 pub use calibration::{CalibrationSheetOptions, build_duplex_calibration_postscript};
+pub use pdf_render::set_pdfium_resource_dir;

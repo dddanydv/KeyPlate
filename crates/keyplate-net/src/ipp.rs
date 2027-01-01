@@ -596,4 +596,28 @@ mod tests {
         assert_eq!(paper_keyword_to_ipp_media("letter"), Some("na_letter_8.5x11in"));
         assert_eq!(paper_keyword_to_ipp_media("super_b"), Some("na_super-b_13x19in"));
     }
+
+    #[tokio::test]
+    async fn reqwest_client_supports_https_scheme() {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(500))
+            .build()
+            .expect("build client");
+        let err = client
+            .get("https://127.0.0.1:1/")
+            .send()
+            .await
+            .expect_err("loopback port 1 deve fallire");
+        let mut chain = err.to_string();
+        let mut src = std::error::Error::source(&err);
+        while let Some(s) = src {
+            chain.push_str(" | ");
+            chain.push_str(&s.to_string());
+            src = s.source();
+        }
+        assert!(
+            !chain.to_ascii_lowercase().contains("scheme is not http"),
+            "Backend TLS mancante in keyplate-net: {chain}"
+        );
+    }
 }
