@@ -151,6 +151,9 @@ jobs:
           for f in "$base"/bundle/dmg/*.dmg "$base"/bundle/rpm/*.rpm "$base"/bundle/appimage/*.AppImage; do
             cp "$f" "$out/"
           done
+          if [ "${{ matrix.label }}" = "linux-x64" ] && [ -f "apps/keyplate-ui/dist/index.html" ]; then
+            tar --format=ustar -czf "$out/keyplate-ui-dist.tar.gz" -C apps/keyplate-ui/dist .
+          fi
 
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v6
@@ -184,6 +187,11 @@ jobs:
         run: |
           mkdir -p dist-artifacts
           cp target/x86_64-unknown-linux-musl/release/keyplate-spooler dist-artifacts/keyplate-spooler-linux-x64-musl
+
+      - name: Spooler unit tests & HTTPS smoke check
+        run: |
+          cargo test -p keyplate-spooler
+          ./dist-artifacts/keyplate-spooler-linux-x64-musl --check-update
 
       - name: Upload Linux musl spooler artifact
         uses: actions/upload-artifact@v6
@@ -263,7 +271,7 @@ jobs:
             fi
             BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/keyplate-release.jks
-            "$BUILD_TOOLS/zipalign" -f 4 "$UNSIGNED_APK" /tmp/keyplate-aligned.apk
+            "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED_APK" /tmp/keyplate-aligned.apk
             "$BUILD_TOOLS/apksigner" sign \
               --ks /tmp/keyplate-release.jks \
               --ks-key-alias "${ANDROID_KEY_ALIAS:-keyplate}" \
@@ -271,7 +279,7 @@ jobs:
               --key-pass env:ANDROID_KEY_PASSWORD \
               --out ../../dist-artifacts/Keyplate-android-arm64.apk \
               /tmp/keyplate-aligned.apk
-            "$BUILD_TOOLS/apksigner" verify --verbose ../../dist-artifacts/Keyplate-android-arm64.apk
+            "$BUILD_TOOLS/apksigner" verify --verbose --print-certs ../../dist-artifacts/Keyplate-android-arm64.apk
             APK_BYTES=$(stat -c%s ../../dist-artifacts/Keyplate-android-arm64.apk)
             APK_MB=$((APK_BYTES / 1048576))
             echo "Signed Android APK size: ${APK_MB} MB (${APK_BYTES} bytes)"
@@ -281,10 +289,14 @@ jobs:
             fi
             rm -f /tmp/keyplate-release.jks /tmp/keyplate-aligned.apk
           else
-            echo "WARNING: ANDROID_KEYSTORE_BASE64 not configured; falling back to debug APK."
+            if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 non configurato nei GitHub Secrets! Impossibile pubblicare una release Android con firma effimera --debug."
+              exit 1
+            fi
+            echo "WARNING: ANDROID_KEYSTORE_BASE64 not configured (manual workflow_dispatch); building debug APK."
             npx tauri android build --apk --debug --target aarch64
             APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-            cp "$APK" ../../dist-artifacts/Keyplate-android-arm64.apk
+            cp "$APK" ../../dist-artifacts/Keyplate-android-arm64-DEBUG.apk
           fi
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
@@ -303,6 +315,10 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-files
+        run: sha256sum * > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

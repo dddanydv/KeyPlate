@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./api";
+import { getAndroidBridge } from "./settingsApi";
 
 export type NotificationKind =
   | "job_completed"
@@ -81,6 +82,16 @@ function isKindEnabled(kind: NotificationKind): boolean {
 }
 
 export async function requestNotificationPermission(): Promise<"granted" | "denied" | "prompt"> {
+  const androidBridge = getAndroidBridge();
+  if (androidBridge) {
+    try {
+      const res = androidBridge.requestNotificationPermission();
+      if (res === "granted" || res === "denied") return res;
+      return "prompt";
+    } catch {
+      // fallback to Tauri plugin
+    }
+  }
   if (isTauriRuntime()) {
     try {
       const state = await invoke<string>("request_notification_permission");

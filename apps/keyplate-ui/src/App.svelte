@@ -18,6 +18,7 @@
     getUpdateModalOpen,
   } from "./lib/updater.svelte";
   import { takePendingSharedFiles } from "./lib/printApi";
+  import { takeAndroidSharedFiles } from "./lib/settingsApi";
   import {
     getSpoolerConfig,
     spoolerAuthLogout,
@@ -120,25 +121,35 @@
     drawerOpen = false;
   }
 
+  let consumingShared = false;
+
   async function consumeSharedFiles() {
-    const files = await takePendingSharedFiles().catch(() => []);
-    if (!files.length) return;
-    const valid = files.filter(isPrintablePath);
-    const ready = valid.length > 0 ? valid : files;
-    if (ready.length > 1) {
-      let spEnabled = Boolean(spoolerCfg?.enabled);
-      if (!spoolerCfg) {
-        const sp = await getSpoolerConfig().catch(() => null);
-        spEnabled = Boolean(sp?.enabled);
+    if (consumingShared) return;
+    consumingShared = true;
+    try {
+      const fromAndroid = takeAndroidSharedFiles();
+      const fromTauri = await takePendingSharedFiles().catch(() => []);
+      const files = Array.from(new Set([...fromAndroid, ...fromTauri]));
+      if (!files.length) return;
+      const valid = files.filter(isPrintablePath);
+      const ready = valid.length > 0 ? valid : files;
+      if (ready.length > 1) {
+        let spEnabled = Boolean(spoolerCfg?.enabled);
+        if (!spoolerCfg) {
+          const sp = await getSpoolerConfig().catch(() => null);
+          spEnabled = Boolean(sp?.enabled);
+        }
+        if (spEnabled) {
+          activeTab = "dashboard";
+          drawerOpen = false;
+          droppedBatch = { paths: ready, seq: Date.now() };
+          return;
+        }
       }
-      if (spEnabled) {
-        activeTab = "dashboard";
-        drawerOpen = false;
-        droppedBatch = { paths: ready, seq: Date.now() };
-        return;
-      }
+      openExternalFile(ready[0]);
+    } finally {
+      consumingShared = false;
     }
-    openExternalFile(ready[0]);
   }
 
   const printers = $derived<PrinterProfile[]>(config?.printers ?? []);
@@ -205,6 +216,14 @@
     if (tab === "maintenance") return maintSubItems;
     return [];
   }
+
+  const navEntries = $derived(
+    navItems.map((item) => ({
+      ...item,
+      subs: subItemsFor(item.id),
+      isExpanded: Boolean(expandedGroups[item.id]),
+    }))
+  );
 
   function isSubActive(tab: NavTab, subId: string): boolean {
     if (activeTab !== tab) return false;
@@ -537,7 +556,12 @@
     }
 
     const onSharedInbox = () => {
-      if (!disposed) consumeSharedFiles();
+      if (!disposed) void consumeSharedFiles();
+    };
+    const onShareError = (ev: Event) => {
+      if (disposed) return;
+      const detail = (ev as CustomEvent<{ message?: string }>).detail;
+      reportError("Share", detail?.message || "Impossibile importare il file condiviso.", true);
     };
     const onPermissionsUpdated = () => {
       if (!disposed) {
@@ -551,6 +575,7 @@
       }
     };
     window.addEventListener("keyplate-shared-inbox", onSharedInbox);
+    window.addEventListener("keyplate-share-error", onShareError);
     window.addEventListener("keyplate-permissions-updated", onPermissionsUpdated);
     document.addEventListener("visibilitychange", onVisibility);
 
@@ -558,6 +583,7 @@
       disposed = true;
       detachSwipe();
       window.removeEventListener("keyplate-shared-inbox", onSharedInbox);
+      window.removeEventListener("keyplate-share-error", onShareError);
       window.removeEventListener("keyplate-permissions-updated", onPermissionsUpdated);
       document.removeEventListener("visibilitychange", onVisibility);
       unlistenDrop?.();
@@ -696,15 +722,13 @@
     </div>
 
     <nav class="nav" data-tour="nav" aria-label={t("app.main_menu")}>
-      {#each navItems as item}
-        {@const subs = subItemsFor(item.id)}
-        {@const isExpanded = Boolean(expandedGroups[item.id])}
+      {#each navEntries as item (item.id)}
         <div class="nav-group">
           <div class="nav-row">
             <button
               type="button"
               data-tour={`nav-${item.id}`}
-              class={["nav-btn", { active: activeTab === item.id, "has-sub": subs.length > 0 }]}
+              class={["nav-btn", { active: activeTab === item.id, "has-sub": item.subs.length > 0 }]}
               onclick={() => goTab(item.id)}
             >
               <span class="nav-ico" aria-hidden="true">
@@ -739,12 +763,12 @@
               <span class="nav-label">{item.label}</span>
             </button>
 
-            {#if subs.length > 0}
+            {#if item.subs.length > 0}
               <button
                 type="button"
-                class={["nav-chev", { open: isExpanded }]}
+                class={["nav-chev", { open: item.isExpanded }]}
                 aria-label={item.label}
-                aria-expanded={isExpanded}
+                aria-expanded={item.isExpanded}
                 onclick={(e) => toggleGroup(item.id, e)}
               >
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
@@ -754,9 +778,9 @@
             {/if}
           </div>
 
-          {#if subs.length > 0 && isExpanded}
+          {#if item.subs.length > 0 && item.isExpanded}
             <div class="nav-sublist">
-              {#each subs as sub (sub.id)}
+              {#each item.subs as sub (sub.id)}
                 <button
                   type="button"
                   class={["nav-subbtn", { active: isSubActive(item.id, sub.id) }]}

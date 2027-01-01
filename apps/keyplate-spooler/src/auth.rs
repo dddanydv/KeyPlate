@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use anyhow::{Context, Result, bail};
@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tracing::warn;
 use uuid::Uuid;
 
 use crate::model::SpoolJob;
@@ -143,23 +144,26 @@ impl AuthStore {
     pub fn open(data_dir: PathBuf, static_token: Option<String>) -> Result<Self> {
         fs::create_dir_all(&data_dir).context("impossibile creare cartella auth")?;
         let users_path = data_dir.join("users.json");
+        let users_bak = data_dir.join("users.json.bak");
         let sessions_path = data_dir.join("sessions.json");
 
-        let users: Vec<StoredUser> = if users_path.exists() {
-            let raw = fs::read_to_string(&users_path).unwrap_or_default();
-            serde_json::from_str(&raw).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let users: Vec<StoredUser> = load_users_fail_closed(&users_path, &users_bak)?;
 
         let now = unix_now();
         let sessions: Vec<StoredSession> = if sessions_path.exists() {
-            let raw = fs::read_to_string(&sessions_path).unwrap_or_default();
-            serde_json::from_str::<Vec<StoredSession>>(&raw)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|s| s.expires_at > now)
-                .collect()
+            match fs::read_to_string(&sessions_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Vec<StoredSession>>(&raw).ok())
+            {
+                Some(list) => list.into_iter().filter(|s| s.expires_at > now).collect(),
+                None => {
+                    warn!(
+                        path = %sessions_path.display(),
+                        "sessions.json corrotto: sessioni azzerate (fail-closed, richiesto nuovo login)"
+                    );
+                    Vec::new()
+                }
+            }
         } else {
             Vec::new()
         };
@@ -645,13 +649,128 @@ impl AuthStore {
         ))
     }
 
+    /// Autentica richieste IPP provando token/Bearer e poi HTTP Basic Auth.
+    pub fn authenticate_ipp(&self, headers: &HeaderMap) -> Option<AuthContext> {
+        if let Ok(ctx) = self.authenticate(headers, None) {
+            return Some(ctx);
+        }
+        let raw_auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+        let b64 = raw_auth
+            .strip_prefix("Basic ")
+            .or_else(|| raw_auth.strip_prefix("basic "))?
+            .trim();
+        let decoded = decode_base64(b64)?;
+        let cred = String::from_utf8(decoded).ok()?;
+        let (username, password) = cred.split_once(':')?;
+
+        if let Some(ref expected) = self.static_token
+            && ct_eq(password, expected)
+        {
+            return Some(AuthContext {
+                user_id: None,
+                username: "service-token".to_string(),
+                display_name: "Service Token".to_string(),
+                role: Role::Admin,
+                avatar_data_url: None,
+                auth_via: "basic_token".to_string(),
+            });
+        }
+
+        let uname = username.trim().to_ascii_lowercase();
+        let user = {
+            let guard = self.users.read().expect("lock users");
+            guard
+                .iter()
+                .find(|u| u.username == uname && u.status == UserStatus::Active)
+                .cloned()
+        }?;
+        if !verify_password(password, &user.password_hash) {
+            return None;
+        }
+        Some(AuthContext {
+            user_id: Some(user.id),
+            username: user.username,
+            display_name: user.display_name,
+            role: user.role,
+            avatar_data_url: user.avatar_data_url,
+            auth_via: "basic".to_string(),
+        })
+    }
+
     fn persist_users_locked(&self, users: &[StoredUser]) -> Result<()> {
-        write_json_atomic(&self.data_dir.join("users.json"), users)
+        write_json_atomic(&self.data_dir.join("users.json"), users, true)
     }
 
     fn persist_sessions_locked(&self, sessions: &[StoredSession]) -> Result<()> {
-        write_json_atomic(&self.data_dir.join("sessions.json"), sessions)
+        write_json_atomic(&self.data_dir.join("sessions.json"), sessions, true)
     }
+}
+
+fn load_users_fail_closed(users_path: &Path, bak_path: &Path) -> Result<Vec<StoredUser>> {
+    if !users_path.exists() {
+        return Ok(Vec::new());
+    }
+    let primary_err = match fs::read_to_string(users_path) {
+        Ok(raw) => match serde_json::from_str::<Vec<StoredUser>>(&raw) {
+            Ok(list) => return Ok(list),
+            Err(e) => format!("JSON non valido: {e}"),
+        },
+        Err(e) => format!("errore lettura: {e}"),
+    };
+
+    if bak_path.exists()
+        && let Ok(bak_raw) = fs::read_to_string(bak_path)
+        && let Ok(recovered) = serde_json::from_str::<Vec<StoredUser>>(&bak_raw)
+    {
+        warn!(
+            path = %users_path.display(),
+            error = %primary_err,
+            "users.json corrotto: ripristinato automaticamente da users.json.bak"
+        );
+        let _ = write_json_atomic(users_path, &recovered, true);
+        return Ok(recovered);
+    }
+
+    bail!(
+        "users.json corrotto ({primary_err}) e nessun backup valido in users.json.bak: avvio bloccato (fail-closed) per impedire il degrado in modalità aperta."
+    );
+}
+
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if !clean.len().is_multiple_of(4) {
+        return None;
+    }
+    let val = |b: u8| -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.as_chunks::<4>().0 {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 fn validate_avatar(raw: Option<String>) -> Result<Option<String>> {
@@ -685,13 +804,51 @@ pub fn extract_token<'a>(headers: &'a HeaderMap, query_token: Option<&'a str>) -
         .filter(|s| !s.is_empty())
 }
 
-fn write_json_atomic<T: Serialize + ?Sized>(path: &PathBuf, data: &T) -> Result<()> {
+fn write_json_atomic<T: Serialize + ?Sized>(
+    path: &Path,
+    data: &T,
+    restrict_perms: bool,
+) -> Result<()> {
+    use std::io::Write as _;
+
     let tmp = path.with_extension("json.tmp");
+    let bak = path.with_extension("json.bak");
     let json = serde_json::to_string_pretty(data)?;
-    fs::write(&tmp, json)?;
+
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if restrict_perms {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = restrict_perms;
+
+    {
+        let mut f = opts.open(&tmp)?;
+        f.write_all(json.as_bytes())?;
+        f.sync_all()?;
+    }
+
+    if path.exists() {
+        let _ = fs::copy(path, &bak);
+        #[cfg(unix)]
+        if restrict_perms {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&bak, fs::Permissions::from_mode(0o600));
+        }
+    }
+
     if fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(path);
         fs::rename(&tmp, path)?;
+    }
+
+    #[cfg(unix)]
+    if restrict_perms {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     }
     Ok(())
 }
@@ -808,6 +965,52 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(updated.avatar_data_url.is_some());
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn corrupted_users_json_fails_closed_and_recovers_from_backup() {
+        let dir = std::env::temp_dir().join(format!("kp_auth_failclosed_{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let users_file = dir.join("users.json");
+
+        // 1. Corruzione senza backup -> DEVE fallire (mai degradare in "open")
+        fs::write(&users_file, "{corrupt json").unwrap();
+        assert!(AuthStore::open(dir.clone(), None).is_err());
+
+        // 2. File troncato a 0 byte senza backup -> DEVE fallire
+        fs::write(&users_file, "").unwrap();
+        assert!(AuthStore::open(dir.clone(), None).is_err());
+
+        // 3. Ripristino automatico da users.json.bak se presente
+        let _ = fs::remove_file(&users_file);
+        let auth = AuthStore::open(dir.clone(), None).unwrap();
+        auth.create_user("admin", "Admin", "secret123", Role::Admin, None)
+            .unwrap();
+        // Seconda modifica crea users.json.bak
+        auth.update_profile(
+            &auth.list_users()[0].id,
+            None,
+            Some("Studio Admin"),
+        )
+        .unwrap();
+        fs::write(&users_file, "{broken").unwrap();
+
+        let recovered = AuthStore::open(dir.clone(), None).unwrap();
+        assert_eq!(recovered.auth_mode(), "multiuser");
+        assert!(recovered.login("admin", "secret123").is_ok());
+
+        // 4. Verifica HTTP Basic Auth per IPP
+        let mut hdrs = HeaderMap::new();
+        // "admin:secret123" in Base64 -> YWRtaW46c2VjcmV0MTIz
+        hdrs.insert(
+            header::AUTHORIZATION,
+            "Basic YWRtaW46c2VjcmV0MTIz".parse().unwrap(),
+        );
+        let ctx = recovered.authenticate_ipp(&hdrs).expect("basic auth valida");
+        assert_eq!(ctx.username, "admin");
+        assert_eq!(ctx.auth_via, "basic");
 
         let _ = fs::remove_dir_all(dir);
     }

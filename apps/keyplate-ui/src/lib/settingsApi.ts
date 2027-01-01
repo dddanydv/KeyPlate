@@ -225,10 +225,45 @@ export async function pickPpdFile(): Promise<string | null> {
   return importPickedFile(selected, "ppd");
 }
 
+export interface KeyplateAndroidBridge {
+  isAvailable(): boolean;
+  getPermissionsStatus(): string;
+  requestNotificationPermission(): string;
+  canRequestPackageInstalls(): boolean;
+  openInstallUnknownAppsSettings(): void;
+  openAppSettings(): void;
+  takeSharedFiles(): string;
+  startApkUpdate(url: string, fileName: string, totalBytes: number, expectedSha256: string): string;
+}
+
+export function getAndroidBridge(): KeyplateAndroidBridge | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { KeyplateAndroid?: KeyplateAndroidBridge };
+  return w.KeyplateAndroid && typeof w.KeyplateAndroid.isAvailable === "function"
+    ? w.KeyplateAndroid
+    : null;
+}
+
+export function takeAndroidSharedFiles(): string[] {
+  const bridge = getAndroidBridge();
+  if (!bridge) return [];
+  try {
+    const parsed = JSON.parse(bridge.takeSharedFiles());
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function openAndroidInstallSettings(): void {
+  getAndroidBridge()?.openInstallUnknownAppsSettings();
+}
+
 export interface ReleaseAssetDto {
   name: string;
   downloadUrl: string;
   size: number;
+  sha256?: string | null;
 }
 
 export interface UpdateCheckDto {
@@ -306,18 +341,28 @@ export async function checkAppUpdate(currentVersion: string): Promise<UpdateChec
     body?: string;
     published_at?: string;
     html_url?: string;
-    assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
+    assets?: Array<{
+      name?: string;
+      browser_download_url?: string;
+      size?: number;
+      digest?: string | null;
+    }>;
   };
   const latest = (data.tag_name ?? "").trim();
   if (!latest) return { status: "no_releases", currentVersion };
 
   const mappedAssets: ReleaseAssetDto[] = (data.assets ?? [])
     .filter((a) => a.name && a.browser_download_url)
-    .map((a) => ({
-      name: a.name as string,
-      downloadUrl: a.browser_download_url as string,
-      size: a.size ?? 0,
-    }));
+    .map((a) => {
+      const rawDigest = typeof a.digest === "string" ? a.digest.trim() : "";
+      const sha = rawDigest.startsWith("sha256:") ? rawDigest.slice(7).toLowerCase() : null;
+      return {
+        name: a.name as string,
+        downloadUrl: a.browser_download_url as string,
+        size: a.size ?? 0,
+        sha256: sha && sha.length === 64 ? sha : null,
+      };
+    });
 
   const host = await getVirtualIppHostInfo().catch(() => detectBrowserHostInfo());
   const matchedAsset = pickPlatformAsset(mappedAssets, host);
@@ -346,6 +391,30 @@ export async function checkAppUpdate(currentVersion: string): Promise<UpdateChec
 export async function downloadAndInstallUpdate(
   asset: ReleaseAssetDto
 ): Promise<UpdateInstallResultDto> {
+  const androidBridge = getAndroidBridge();
+  if (androidBridge && asset.name.toLowerCase().endsWith(".apk")) {
+    const raw = androidBridge.startApkUpdate(
+      asset.downloadUrl,
+      asset.name,
+      asset.size || 0,
+      asset.sha256 ?? ""
+    );
+    let parsed: { started?: boolean; path?: string; error?: string } = {};
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // ignore
+    }
+    if (!parsed.started) {
+      throw new Error(parsed.error || "Impossibile avviare il download APK su Android.");
+    }
+    return {
+      mode: "android_native",
+      path: parsed.path || asset.name,
+      message: "Download dell'APK avviato su Android...",
+    };
+  }
+
   if (!isTauriRuntime()) {
     window.open(asset.downloadUrl, "_blank", "noopener");
     return {

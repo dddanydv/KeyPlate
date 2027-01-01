@@ -40,9 +40,11 @@ function syncHtmlLang(code: string) {
   }
 }
 
-let preference = $state<string>(readStoredPreference());
-let activeLocale = $state<string>(resolveLocale(preference));
-syncHtmlLang(activeLocale);
+const initialPreference = readStoredPreference();
+const initialLocale = resolveLocale(initialPreference);
+let preference = $state<string>(initialPreference);
+let activeLocale = $state<string>(initialLocale);
+syncHtmlLang(initialLocale);
 
 export function availableLocales(): LocaleMeta[] {
   return Object.values(LOCALES)

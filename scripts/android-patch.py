@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Configura il progetto Tauri Android generato prima della compilazione APK:
 1. Installa le Adaptive Icons Android con safe zone 62% e sfondo #F9F9F7.
-2. Aggiunge permessi LAN + runtime Android 13+ + REQUEST_INSTALL_PACKAGES,
-   FileProvider e intent-filter ACTION_SEND / ACTION_SEND_MULTIPLE / ACTION_VIEW.
-3. Scrive MainActivity.kt con:
-   - Edge-to-Edge safe area
-   - Canale notifiche IMPORTANCE_HIGH ("default") compatibile con tauri-plugin-notification
-   - Permessi runtime + riavvio pulito una tantum dopo il Consenti (elimina il toggle manuale)
-   - Ricezione sicura file condivisi (content:// -> shared-inbox)
-   - Downloader & installer APK in-app tramite FileProvider
+2. Configura AndroidManifest.xml: permessi LAN/notifiche/install, FileProvider,
+   ciclo di vita singleTop + alwaysRetainTaskState + configChanges completi,
+   intent-filter ACTION_SEND / ACTION_SEND_MULTIPLE / ACTION_VIEW (PDF, immagini, octet-stream).
+3. Scrive MainActivity.kt con bridge nativo `@JavascriptInterface` (`window.KeyplateAndroid`):
+   - Zero FileObserver e zero Process.killProcess()
+   - Permessi runtime puliti su richiesta e canale notifiche IMPORTANCE_HIGH ("default")
+   - Condivisione file asincrona (background thread + coda thread-safe + fallback disco)
+   - Downloader APK con verifica SHA-256 e controllo `canRequestPackageInstalls()` + auto-resume
 """
 
 from pathlib import Path
@@ -78,11 +78,17 @@ def patch_adaptive_icons() -> None:
     print("[android-patch] Adaptive icons e FileProvider paths applicati.")
 
 
-def add_intent_filter(activity: ET.Element, action_name: str, mimes: list[str], extra_categories: list[str] | None = None) -> None:
-    for flt in activity.findall("intent-filter"):
+def upsert_intent_filter(
+    activity: ET.Element,
+    action_name: str,
+    mimes: list[str],
+    extra_categories: list[str] | None = None,
+) -> None:
+    for flt in list(activity.findall("intent-filter")):
         actions = {el.attrib.get(a("name")) for el in flt.findall("action")}
         if action_name in actions:
-            return
+            activity.remove(flt)
+
     flt = ET.SubElement(activity, "intent-filter")
     ET.SubElement(flt, "action", {a("name"): action_name})
     ET.SubElement(flt, "category", {a("name"): "android.intent.category.DEFAULT"})
@@ -149,20 +155,27 @@ def patch_manifest() -> None:
         for act in app.findall("activity"):
             act_name = act.attrib.get(a("name"), "")
             if act_name.endswith("MainActivity"):
-                act.set(a("launchMode"), "singleTask")
-                supported_mimes = ["application/pdf", "image/*"]
-                add_intent_filter(act, "android.intent.action.SEND", supported_mimes)
-                add_intent_filter(act, "android.intent.action.SEND_MULTIPLE", supported_mimes)
-                add_intent_filter(
+                # singleTop + alwaysRetainTaskState + configChanges completi:
+                # evita riavvii a freddo al ritorno dalla Home o dal cambio app.
+                act.set(a("launchMode"), "singleTop")
+                act.set(a("alwaysRetainTaskState"), "true")
+                act.set(
+                    a("configChanges"),
+                    "orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density|fontScale|navigation",
+                )
+                supported_mimes = ["application/pdf", "image/*", "application/octet-stream"]
+                upsert_intent_filter(act, "android.intent.action.SEND", supported_mimes)
+                upsert_intent_filter(act, "android.intent.action.SEND_MULTIPLE", supported_mimes)
+                upsert_intent_filter(
                     act,
                     "android.intent.action.VIEW",
-                    supported_mimes,
+                    ["application/pdf", "image/*"],
                     extra_categories=["android.intent.category.BROWSABLE"],
                 )
                 break
 
     tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
-    print("[android-patch] AndroidManifest.xml aggiornato (permessi, FileProvider, share intents).")
+    print("[android-patch] AndroidManifest.xml aggiornato (singleTop, lifecycle, FileProvider, share intents).")
 
 
 def patch_main_activity() -> None:
@@ -188,13 +201,11 @@ def patch_main_activity() -> None:
         import android.net.Uri
         import android.os.Build
         import android.os.Bundle
-        import android.os.FileObserver
-        import android.os.Handler
-        import android.os.Looper
-        import android.os.Process
         import android.provider.OpenableColumns
+        import android.provider.Settings
         import android.view.View
         import android.view.ViewGroup
+        import android.webkit.JavascriptInterface
         import android.webkit.WebView
         import androidx.core.app.ActivityCompat
         import androidx.core.content.ContextCompat
@@ -207,30 +218,38 @@ def patch_main_activity() -> None:
         import java.io.FileOutputStream
         import java.net.HttpURLConnection
         import java.net.URL
+        import java.security.MessageDigest
+        import java.util.concurrent.Executors
         import java.util.concurrent.atomic.AtomicBoolean
 
         class MainActivity : TauriActivity() {{
           companion object {{
             private const val PERM_REQ_CODE = 4201
             private const val PREFS_NAME = "keyplate_native_prefs"
-            private const val KEY_PERMS_ASKED = "runtime_perms_requested_v2"
-            private const val KEY_RESTARTED_AFTER_GRANT = "restarted_after_perm_grant_v1"
-            private const val UPDATE_REQ_FILE = "pending-apk-download.json"
+            private const val KEY_NOTIF_PROMPTED = "notif_prompted_v3"
+            private const val SHARED_QUEUE_FILE = "pending-shared-files.json"
           }}
 
-          private var updateObserver: FileObserver? = null
+          private val ioExecutor = Executors.newSingleThreadExecutor()
           private val updateBusy = AtomicBoolean(false)
-          private var hadNearbyPerm = false
+          private val sharedLock = Any()
+          private val pendingShared = LinkedHashSet<String>()
+
+          @Volatile
+          private var activeWebView: WebView? = null
+          @Volatile
+          private var pendingInstallApk: File? = null
+
           private var hadNotifPerm = false
+          private var hadInstallPerm = false
 
           override fun onCreate(savedInstanceState: Bundle?) {{
             super.onCreate(savedInstanceState)
 
             ensureNotificationChannel()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
-              hadNearbyPerm = hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
-              hadNotifPerm = hasPerm(Manifest.permission.POST_NOTIFICATIONS)
-            }}
+            hadNotifPerm = hasNotificationPermission()
+            hadInstallPerm = canInstallPackages()
+            loadPersistedSharedFiles()
 
             val contentView = findViewById<View>(android.R.id.content)
             contentView.setBackgroundColor(Color.parseColor("#131417"))
@@ -245,28 +264,41 @@ def patch_main_activity() -> None:
             }}
             ViewCompat.requestApplyInsets(contentView)
 
-            startUpdateWatcher()
             handleIncomingIntent(intent, notifyWebView = false)
-            window.decorView.post {{ requestRuntimePermissionsIfNeeded() }}
+            window.decorView.postDelayed({{ requestNotificationPermissionOnce() }}, 900L)
+          }}
+
+          override fun onWebViewCreate(webView: WebView) {{
+            super.onWebViewCreate(webView)
+            activeWebView = webView
+            webView.addJavascriptInterface(KeyplateAndroidBridge(), "KeyplateAndroid")
           }}
 
           override fun onResume() {{
             super.onResume()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
-              val nowNearby = hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
-              val nowNotif = hasPerm(Manifest.permission.POST_NOTIFICATIONS)
-              if (nowNearby != hadNearbyPerm || nowNotif != hadNotifPerm) {{
-                hadNearbyPerm = nowNearby
-                hadNotifPerm = nowNotif
-                if (nowNotif) ensureNotificationChannel()
-                dispatchWebViewEvent("keyplate-permissions-updated", null)
-              }}
+
+            val nowNotif = hasNotificationPermission()
+            val nowInstall = canInstallPackages()
+            if (nowNotif != hadNotifPerm || nowInstall != hadInstallPerm) {{
+              hadNotifPerm = nowNotif
+              hadInstallPerm = nowInstall
+              if (nowNotif) ensureNotificationChannel()
+              dispatchWebViewEvent("keyplate-permissions-updated", buildPermissionsJson().toString())
+            }}
+
+            // Se l'utente rientra dalle Impostazioni dopo aver abilitato "Installa app sconosciute",
+            // riprende automaticamente l'installazione dell'APK gia' scaricato e verificato.
+            val apkToResume = pendingInstallApk
+            if (apkToResume != null && nowInstall && apkToResume.isFile) {{
+              pendingInstallApk = null
+              emitUpdateProgress(apkToResume.length(), apkToResume.length(), 100, "installing", null)
+              launchApkInstaller(apkToResume)
             }}
           }}
 
           override fun onDestroy() {{
-            updateObserver?.stopWatching()
-            updateObserver = null
+            activeWebView = null
+            ioExecutor.shutdown()
             super.onDestroy()
           }}
 
@@ -285,30 +317,47 @@ def patch_main_activity() -> None:
             if (requestCode != PERM_REQ_CODE) return
 
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putBoolean(KEY_PERMS_ASKED, true).commit()
+            prefs.edit().putBoolean(KEY_NOTIF_PROMPTED, true).apply()
 
-            val anyGranted = grantResults.any {{ it == PackageManager.PERMISSION_GRANTED }}
-            if (anyGranted) {{
+            hadNotifPerm = hasNotificationPermission()
+            if (hadNotifPerm) {{
               ensureNotificationChannel()
-              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
-                hadNearbyPerm = hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
-                hadNotifPerm = hasPerm(Manifest.permission.POST_NOTIFICATIONS)
-              }}
-
-              // Su Android 13+/One UI alcuni permessi di rete/notifiche entrano pienamente
-              // a regime solo su un processo avviato a permesso gia concesso: riavvio pulito una tantum.
-              if (!prefs.getBoolean(KEY_RESTARTED_AFTER_GRANT, false)) {{
-                prefs.edit().putBoolean(KEY_RESTARTED_AFTER_GRANT, true).commit()
-                restartAppProcessCleanly()
-                return
-              }}
             }}
-
-            dispatchWebViewEvent("keyplate-permissions-updated", null)
+            dispatchWebViewEvent("keyplate-permissions-updated", buildPermissionsJson().toString())
           }}
 
           private fun hasPerm(perm: String): Boolean =
             ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+
+          private fun hasNotificationPermission(): Boolean =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+              hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+            }} else {{
+              true
+            }}
+
+          private fun canInstallPackages(): Boolean =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+              packageManager.canRequestPackageInstalls()
+            }} else {{
+              true
+            }}
+
+          private fun buildPermissionsJson(): JSONObject {{
+            return JSONObject().apply {{
+              put("postNotifications", hasNotificationPermission())
+              put(
+                "nearbyWifi",
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+                  hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+                }} else {{
+                  true
+                }}
+              )
+              put("canInstallPackages", canInstallPackages())
+              put("sdkInt", Build.VERSION.SDK_INT)
+            }}
+          }}
 
           private fun ensureNotificationChannel() {{
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -324,99 +373,97 @@ def patch_main_activity() -> None:
             nm.createNotificationChannel(ch)
           }}
 
-          private fun restartAppProcessCleanly() {{
-            val launch = packageManager.getLaunchIntentForPackage(packageName)
-            val cn = launch?.component ?: componentName
-            val restartIntent = Intent.makeRestartActivityTask(cn)
-            startActivity(restartIntent)
-            finishAffinity()
-            Handler(Looper.getMainLooper()).postDelayed({{
-              Process.killProcess(Process.myPid())
-            }}, 150L)
-          }}
-
-          private fun requestRuntimePermissionsIfNeeded() {{
+          private fun requestNotificationPermissionOnce() {{
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+            if (hasNotificationPermission()) return
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_PERMS_ASKED, false)) return
-
-            val toAsk = mutableListOf<String>()
-            val candidates = arrayOf(
-              Manifest.permission.POST_NOTIFICATIONS,
-              Manifest.permission.NEARBY_WIFI_DEVICES
+            if (prefs.getBoolean(KEY_NOTIF_PROMPTED, false)) return
+            prefs.edit().putBoolean(KEY_NOTIF_PROMPTED, true).apply()
+            ActivityCompat.requestPermissions(
+              this,
+              arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+              PERM_REQ_CODE
             )
-            for (perm in candidates) {{
-              if (!hasPerm(perm)) {{
-                toAsk.add(perm)
-              }}
-            }}
-            if (toAsk.isNotEmpty()) {{
-              ActivityCompat.requestPermissions(this, toAsk.toTypedArray(), PERM_REQ_CODE)
-            }} else {{
-              prefs.edit().putBoolean(KEY_PERMS_ASKED, true).apply()
-            }}
           }}
 
-          private fun startUpdateWatcher() {{
-            val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO
-            val onEventHandler: (Int, String?) -> Unit = {{ _, path ->
-              if (path == UPDATE_REQ_FILE) {{
-                processPendingApkDownload()
-              }}
-            }}
-            val obs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
-              object : FileObserver(filesDir, mask) {{
-                override fun onEvent(event: Int, path: String?) = onEventHandler(event, path)
-              }}
-            }} else {{
-              @Suppress("DEPRECATION")
-              object : FileObserver(filesDir.absolutePath, mask) {{
-                override fun onEvent(event: Int, path: String?) = onEventHandler(event, path)
-              }}
-            }}
-            obs.startWatching()
-            updateObserver = obs
-          }}
-
-          private fun processPendingApkDownload() {{
-            val reqFile = File(filesDir, UPDATE_REQ_FILE)
-            if (!reqFile.exists()) return
-            if (!updateBusy.compareAndSet(false, true)) return
-
-            val raw = try {{
-              val txt = reqFile.readText(Charsets.UTF_8)
-              reqFile.delete()
-              txt
-            }} catch (_: Exception) {{
-              updateBusy.set(false)
-              return
-            }}
-
-            Thread {{
+          private fun openInstallUnknownAppsSettings() {{
+            runOnUiThread {{
               try {{
-                val json = JSONObject(raw)
-                val downloadUrl = json.getString("url")
-                val fileName = json.optString("fileName", "Keyplate-update.apk")
-                val expectedTotal = json.optLong("totalBytes", 0L)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                  val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                  )
+                  startActivity(intent)
+                }}
+              }} catch (_: Exception) {{
+                openAppDetailsSettings()
+              }}
+            }}
+          }}
 
+          private fun openAppDetailsSettings() {{
+            runOnUiThread {{
+              try {{
+                val intent = Intent(
+                  Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                  Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+              }} catch (_: Exception) {{}}
+            }}
+          }}
+
+          private fun startApkUpdateInternal(
+            downloadUrl: String,
+            rawFileName: String,
+            expectedTotal: Long,
+            expectedSha256: String
+          ): JSONObject {{
+            val cleanUrl = downloadUrl.trim()
+            if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {{
+              return JSONObject().apply {{
+                put("started", false)
+                put("error", "URL aggiornamento non valido")
+              }}
+            }}
+            if (!updateBusy.compareAndSet(false, true)) {{
+              return JSONObject().apply {{
+                put("started", false)
+                put("error", "Download aggiornamento gia' in corso")
+              }}
+            }}
+
+            val safeName = rawFileName
+              .substringAfterLast('/')
+              .substringAfterLast('\\\\')
+              .replace(Regex("[^A-Za-z0-9._-]"), "_")
+              .ifBlank {{ "Keyplate-android-arm64.apk" }}
+            val cleanSha = expectedSha256.trim().removePrefix("sha256:").lowercase()
+
+            ioExecutor.execute {{
+              try {{
                 val updatesDir = File(filesDir, "updates")
                 if (!updatesDir.exists()) updatesDir.mkdirs()
-                val apkFile = File(updatesDir, fileName)
-                if (apkFile.exists()) apkFile.delete()
+                val apkFile = File(updatesDir, safeName)
+                val tmpFile = File(updatesDir, "$safeName.part")
+                if (tmpFile.exists()) tmpFile.delete()
 
                 emitUpdateProgress(0L, expectedTotal, 0, "downloading", null)
-                val conn = openFollowingRedirects(downloadUrl)
+                val conn = openFollowingRedirects(cleanUrl)
                 val contentLen = conn.contentLengthLong.takeIf {{ it > 0 }} ?: expectedTotal
                 var downloaded = 0L
                 var lastEmit = 0L
+                val sha = MessageDigest.getInstance("SHA-256")
 
                 conn.inputStream.use {{ input ->
-                  FileOutputStream(apkFile).use {{ output ->
-                    val buf = ByteArray(16384)
+                  FileOutputStream(tmpFile).use {{ output ->
+                    val buf = ByteArray(32768)
                     while (true) {{
                       val n = input.read(buf)
                       if (n <= 0) break
                       output.write(buf, 0, n)
+                      sha.update(buf, 0, n)
                       downloaded += n
                       val now = System.currentTimeMillis()
                       if (now - lastEmit >= 160L) {{
@@ -429,14 +476,52 @@ def patch_main_activity() -> None:
                 }}
                 conn.disconnect()
 
-                emitUpdateProgress(downloaded, contentLen.coerceAtLeast(downloaded), 100, "installing", null)
-                runOnUiThread {{ launchApkInstaller(apkFile) }}
+                if (downloaded < 1024L) {{
+                  tmpFile.delete()
+                  throw IllegalStateException("APK scaricato incompleto o vuoto")
+                }}
+
+                if (cleanSha.length == 64) {{
+                  val actualHex = sha.digest().joinToString("") {{ "%02x".format(it) }}
+                  if (actualHex != cleanSha) {{
+                    tmpFile.delete()
+                    throw IllegalStateException("Verifica SHA-256 fallita: file corrotto durante il download")
+                  }}
+                }}
+
+                if (apkFile.exists()) apkFile.delete()
+                if (!tmpFile.renameTo(apkFile)) {{
+                  tmpFile.copyTo(apkFile, overwrite = true)
+                  tmpFile.delete()
+                }}
+
+                val totalFinal = contentLen.coerceAtLeast(downloaded)
+                if (!canInstallPackages()) {{
+                  pendingInstallApk = apkFile
+                  emitUpdateProgress(
+                    downloaded,
+                    totalFinal,
+                    100,
+                    "waiting_permission",
+                    null
+                  )
+                  openInstallUnknownAppsSettings()
+                }} else {{
+                  pendingInstallApk = null
+                  emitUpdateProgress(downloaded, totalFinal, 100, "installing", null)
+                  runOnUiThread {{ launchApkInstaller(apkFile) }}
+                }}
               }} catch (e: Exception) {{
                 emitUpdateProgress(0L, 0L, 0, "error", e.message ?: "Errore download APK")
               }} finally {{
                 updateBusy.set(false)
               }}
-            }}.start()
+            }}
+
+            return JSONObject().apply {{
+              put("started", true)
+              put("path", File(File(filesDir, "updates"), safeName).absolutePath)
+            }}
           }}
 
           private fun openFollowingRedirects(startUrl: String): HttpURLConnection {{
@@ -496,20 +581,38 @@ def patch_main_activity() -> None:
             dispatchWebViewEvent("keyplate-update-progress", obj.toString())
           }}
 
-          private fun handleIncomingIntent(intent: Intent?, notifyWebView: Boolean) {{
-            if (intent == null) return
-            val uris = extractSharedUris(intent)
+          private fun handleIncomingIntent(incoming: Intent?, notifyWebView: Boolean) {{
+            if (incoming == null) return
+            val action = incoming.action ?: return
+            if (
+              action != Intent.ACTION_SEND &&
+              action != Intent.ACTION_SEND_MULTIPLE &&
+              action != Intent.ACTION_VIEW
+            ) {{
+              return
+            }}
+
+            val uris = extractSharedUris(incoming)
+            // Evita di riprocessare lo stesso Intent dopo rotazione o resume
+            incoming.action = ""
             if (uris.isEmpty()) return
 
-            val copied = mutableListOf<String>()
-            for (uri in uris) {{
-              copyUriToInbox(uri)?.let {{ copied.add(it) }}
-            }}
-            if (copied.isEmpty()) return
-
-            appendPendingSharedFiles(copied)
-            if (notifyWebView) {{
-              dispatchWebViewEvent("keyplate-shared-inbox", null)
+            ioExecutor.execute {{
+              val copied = mutableListOf<String>()
+              for (uri in uris) {{
+                copyUriToInbox(uri)?.let {{ copied.add(it) }}
+              }}
+              if (copied.isEmpty()) {{
+                dispatchWebViewEvent(
+                  "keyplate-share-error",
+                  JSONObject().put("message", "Impossibile leggere il file condiviso da Android").toString()
+                )
+                return@execute
+              }}
+              enqueueSharedFiles(copied)
+              if (notifyWebView || activeWebView != null) {{
+                dispatchWebViewEvent("keyplate-shared-inbox", null)
+              }}
             }}
           }}
 
@@ -538,18 +641,16 @@ def patch_main_activity() -> None:
               }}
             }}
 
-            if (out.isEmpty()) {{
-              val clip = intent.clipData
-              if (clip != null) {{
-                for (i in 0 until clip.itemCount) {{
-                  clip.getItemAt(i)?.uri?.let {{ out.add(it) }}
-                }}
+            val clip = intent.clipData
+            if (clip != null) {{
+              for (i in 0 until clip.itemCount) {{
+                clip.getItemAt(i)?.uri?.let {{ out.add(it) }}
               }}
             }}
             return out.toList()
           }}
 
-          private fun resolveDisplayName(uri: Uri): String {{
+          private fun resolveDisplayName(uri: Uri, magicHeader: ByteArray): String {{
             var raw: String? = null
             try {{
               contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {{ c ->
@@ -570,11 +671,28 @@ def patch_main_activity() -> None:
               .trim()
               .trim('.')
 
-            val hasExt = clean.contains('.') && clean.substringAfterLast('.').length in 2..5
-            if (hasExt) return clean
+            val extNow = clean.substringAfterLast('.', "").lowercase()
+            val knownExts = setOf("pdf", "png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp")
+            if (clean.contains('.') && extNow in knownExts) {{
+              return clean
+            }}
+
+            val sniffed = when {{
+              magicHeader.size >= 5 && String(magicHeader, 0, 5, Charsets.US_ASCII) == "%PDF-" -> "pdf"
+              magicHeader.size >= 8 && magicHeader[0] == 0x89.toByte() && magicHeader[1] == 0x50.toByte() -> "png"
+              magicHeader.size >= 3 && magicHeader[0] == 0xFF.toByte() && magicHeader[1] == 0xD8.toByte() -> "jpg"
+              magicHeader.size >= 12 &&
+                String(magicHeader, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(magicHeader, 8, 4, Charsets.US_ASCII) == "WEBP" -> "webp"
+              magicHeader.size >= 4 &&
+                ((magicHeader[0] == 'I'.code.toByte() && magicHeader[1] == 'I'.code.toByte()) ||
+                 (magicHeader[0] == 'M'.code.toByte() && magicHeader[1] == 'M'.code.toByte())) -> "tif"
+              magicHeader.size >= 2 && magicHeader[0] == 'B'.code.toByte() && magicHeader[1] == 'M'.code.toByte() -> "bmp"
+              else -> null
+            }}
 
             val mime = contentResolver.getType(uri)?.lowercase() ?: ""
-            val ext = when {{
+            val ext = sniffed ?: when {{
               mime.contains("pdf") -> "pdf"
               mime.contains("png") -> "png"
               mime.contains("webp") -> "webp"
@@ -592,38 +710,90 @@ def patch_main_activity() -> None:
               val inboxDir = File(filesDir, "shared-inbox")
               if (!inboxDir.exists()) inboxDir.mkdirs()
 
-              val name = resolveDisplayName(uri)
-              val dest = File(inboxDir, "${{System.currentTimeMillis()}}_$name")
+              val tmpDest = File(inboxDir, ".incoming_${{System.nanoTime()}}.tmp")
+              val header = ByteArray(16)
+              var headerLen = 0
+              var totalBytes = 0L
+
               contentResolver.openInputStream(uri)?.use {{ input ->
-                FileOutputStream(dest).use {{ output ->
-                  input.copyTo(output)
+                FileOutputStream(tmpDest).use {{ output ->
+                  val buf = ByteArray(32768)
+                  while (true) {{
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    if (headerLen < header.size) {{
+                      val take = minOf(header.size - headerLen, n)
+                      System.arraycopy(buf, 0, header, headerLen, take)
+                      headerLen += take
+                    }}
+                    output.write(buf, 0, n)
+                    totalBytes += n
+                  }}
                 }}
               }} ?: return null
-              dest.absolutePath
+
+              if (totalBytes == 0L) {{
+                tmpDest.delete()
+                return null
+              }}
+
+              val name = resolveDisplayName(uri, header.copyOf(headerLen))
+              val finalDest = File(inboxDir, "${{System.currentTimeMillis()}}_$name")
+              if (!tmpDest.renameTo(finalDest)) {{
+                tmpDest.copyTo(finalDest, overwrite = true)
+                tmpDest.delete()
+              }}
+              finalDest.absolutePath
             }} catch (_: Exception) {{
               null
             }}
           }}
 
-          private fun appendPendingSharedFiles(paths: List<String>) {{
-            val queueFile = File(filesDir, "pending-shared-files.json")
-            val merged = LinkedHashSet<String>()
-            try {{
-              if (queueFile.exists()) {{
+          private fun loadPersistedSharedFiles() {{
+            synchronized(sharedLock) {{
+              val queueFile = File(filesDir, SHARED_QUEUE_FILE)
+              if (!queueFile.exists()) return
+              try {{
                 val existing = JSONArray(queueFile.readText(Charsets.UTF_8))
                 for (i in 0 until existing.length()) {{
                   val item = existing.optString(i)
-                  if (item.isNotBlank()) merged.add(item)
+                  if (item.isNotBlank() && File(item).isFile) {{
+                    pendingShared.add(item)
+                  }}
                 }}
-              }}
-            }} catch (_: Exception) {{}}
+              }} catch (_: Exception) {{}}
+            }}
+          }}
 
-            merged.addAll(paths)
+          private fun persistSharedFilesLocked() {{
+            val queueFile = File(filesDir, SHARED_QUEUE_FILE)
+            if (pendingShared.isEmpty()) {{
+              if (queueFile.exists()) queueFile.delete()
+              return
+            }}
             val arr = JSONArray()
-            for (p in merged) arr.put(p)
-            val tmp = File(filesDir, "pending-shared-files.json.tmp")
+            for (p in pendingShared) arr.put(p)
+            val tmp = File(filesDir, "$SHARED_QUEUE_FILE.tmp")
             tmp.writeText(arr.toString(), Charsets.UTF_8)
             tmp.renameTo(queueFile)
+          }}
+
+          private fun enqueueSharedFiles(paths: List<String>) {{
+            synchronized(sharedLock) {{
+              for (p in paths) {{
+                if (File(p).isFile) pendingShared.add(p)
+              }}
+              persistSharedFilesLocked()
+            }}
+          }}
+
+          private fun drainSharedFiles(): List<String> {{
+            synchronized(sharedLock) {{
+              val out = pendingShared.filter {{ File(it).isFile }}
+              pendingShared.clear()
+              persistSharedFilesLocked()
+              return out
+            }}
           }}
 
           private fun findWebView(view: View?): WebView? {{
@@ -640,8 +810,7 @@ def patch_main_activity() -> None:
 
           private fun dispatchWebViewEvent(name: String, detailJson: String?) {{
             runOnUiThread {{
-              val root = findViewById<View>(android.R.id.content)
-              val wv = findWebView(root) ?: return@runOnUiThread
+              val wv = activeWebView ?: findWebView(findViewById(android.R.id.content)) ?: return@runOnUiThread
               val js = if (detailJson != null) {{
                 "window.dispatchEvent(new CustomEvent('$name', {{ detail: $detailJson }}));"
               }} else {{
@@ -650,10 +819,63 @@ def patch_main_activity() -> None:
               wv.post {{ wv.evaluateJavascript(js, null) }}
             }}
           }}
+
+          inner class KeyplateAndroidBridge {{
+            @JavascriptInterface
+            fun isAvailable(): Boolean = true
+
+            @JavascriptInterface
+            fun getPermissionsStatus(): String = buildPermissionsJson().toString()
+
+            @JavascriptInterface
+            fun requestNotificationPermission(): String {{
+              if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "granted"
+              if (hasNotificationPermission()) {{
+                ensureNotificationChannel()
+                return "granted"
+              }}
+              runOnUiThread {{
+                ActivityCompat.requestPermissions(
+                  this@MainActivity,
+                  arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                  PERM_REQ_CODE
+                )
+              }}
+              return "prompt"
+            }}
+
+            @JavascriptInterface
+            fun canRequestPackageInstalls(): Boolean = canInstallPackages()
+
+            @JavascriptInterface
+            fun openInstallUnknownAppsSettings() {{
+              this@MainActivity.openInstallUnknownAppsSettings()
+            }}
+
+            @JavascriptInterface
+            fun openAppSettings() {{
+              this@MainActivity.openAppDetailsSettings()
+            }}
+
+            @JavascriptInterface
+            fun takeSharedFiles(): String {{
+              val arr = JSONArray()
+              for (p in drainSharedFiles()) arr.put(p)
+              return arr.toString()
+            }}
+
+            @JavascriptInterface
+            fun startApkUpdate(
+              url: String,
+              fileName: String,
+              totalBytes: Long,
+              expectedSha256: String
+            ): String = startApkUpdateInternal(url, fileName, totalBytes, expectedSha256).toString()
+          }}
         }}
     """)
     p.write_text(code, encoding="utf-8")
-    print(f"[android-patch] MainActivity.kt aggiornato ({pkg}).")
+    print(f"[android-patch] MainActivity.kt aggiornato ({pkg}, bridge nativo KeyplateAndroid).")
 
 
 if __name__ == "__main__":

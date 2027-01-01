@@ -1,4 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket as StdUdpSocket};
+use std::path::Path;
 use std::time::Duration;
 
 use socket2::{Domain, Protocol, Socket, Type};
@@ -58,6 +59,25 @@ pub fn detect_lan_ipv4(bind: SocketAddr) -> Option<Ipv4Addr> {
         }
     }
     None
+}
+
+/// Carica o genera un UUID stabile per l'annuncio mDNS della stampante virtuale,
+/// evitando duplicazioni sui client dopo ogni riavvio dello spooler.
+pub fn load_or_create_persistent_uuid(data_dir: &Path) -> String {
+    let path = data_dir.join("mdns-uuid.txt");
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        let trimmed = raw.trim();
+        if trimmed.len() == 36
+            && trimmed
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || c == '-')
+        {
+            return trimmed.to_string();
+        }
+    }
+    let fresh = uuid::Uuid::new_v4().to_string();
+    let _ = std::fs::write(&path, &fresh);
+    fresh
 }
 
 pub fn default_host_label() -> String {
@@ -173,11 +193,10 @@ pub fn build_announcement_packet(cfg: &MdnsConfig, ttl: u32) -> Vec<u8> {
         format!("ty={}", cfg.instance_name),
         "note=Keyplate Studio Prepress Hold Queue".to_string(),
         format!("product=({})", cfg.instance_name),
-        "pdl=application/pdf,image/jpeg,image/png,image/urf".to_string(),
+        "pdl=application/pdf,image/jpeg,image/png".to_string(),
         "Color=T".to_string(),
         "Duplex=T".to_string(),
         "Copies=T".to_string(),
-        "URF=W8,SRGB24,CP1,RS300".to_string(),
         "priority=50".to_string(),
         format!("UUID={}", cfg.uuid),
     ];

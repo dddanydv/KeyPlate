@@ -600,6 +600,8 @@ export interface SpoolerUpdateApplyDto {
   previous_version: string;
   updated_to: string;
   asset_name: string;
+  sha256_verified?: boolean;
+  ui_updated?: boolean;
   restarting: boolean;
   message: string;
 }

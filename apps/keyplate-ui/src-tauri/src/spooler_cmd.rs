@@ -1017,6 +1017,10 @@ pub struct SpoolerUpdateApplyDto {
     pub previous_version: String,
     pub updated_to: String,
     pub asset_name: String,
+    #[serde(default)]
+    pub sha256_verified: bool,
+    #[serde(default)]
+    pub ui_updated: bool,
     pub restarting: bool,
     pub message: String,
 }

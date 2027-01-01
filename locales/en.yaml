@@ -1464,3 +1464,6 @@ updater:
   spooler_done: "Spooler updated and reconnected on {version}."
   spooler_restarting: "Spooler updated to {version} and restarting."
   spooler_admin_only: "Sign in as a Spooler Admin to trigger remote server updates."
+  android_allow_unknown_short: "Allow app installs"
+  android_allow_unknown: "APK downloaded and verified. Enable 'Install unknown apps' for Keyplate in Android Settings — installation will resume automatically when you return."
+  android_open_settings: "Open Android Settings"

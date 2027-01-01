@@ -2559,6 +2559,7 @@ dependencies = [
  "argon2",
  "axum",
  "clap",
+ "flate2",
  "futures-util",
  "keyplate-net",
  "rand_core 0.6.4",

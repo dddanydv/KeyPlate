@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use tokio::sync::{Notify, broadcast};
+use tracing::warn;
 
 use crate::model::{SpoolEvent, SpoolHealth, SpoolJob, SpoolJobStatus};
 
@@ -66,12 +67,8 @@ impl SpoolStore {
             .context("impossibile creare cartella payloads")?;
 
         let index_path = data_dir.join("index.json");
-        let mut loaded: Vec<SpoolJob> = if index_path.exists() {
-            let raw = fs::read_to_string(&index_path).context("lettura index.json fallita")?;
-            serde_json::from_str(&raw).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let bak_path = data_dir.join("index.json.bak");
+        let mut loaded: Vec<SpoolJob> = load_jobs_fail_closed(&index_path, &bak_path)?;
 
         // Eventuali job interrotti durante un riavvio improvviso vanno segnalati invece di ristampati alla cieca
         let mut dirty = false;
@@ -137,10 +134,20 @@ impl SpoolStore {
     }
 
     fn persist_locked(&self, jobs: &[SpoolJob]) -> Result<()> {
+        use std::io::Write as _;
+
         let index_path = self.data_dir.join("index.json");
         let tmp_path = self.data_dir.join("index.json.tmp");
+        let bak_path = self.data_dir.join("index.json.bak");
         let json = serde_json::to_string_pretty(jobs)?;
-        fs::write(&tmp_path, json)?;
+        {
+            let mut f = fs::File::create(&tmp_path)?;
+            f.write_all(json.as_bytes())?;
+            f.sync_all()?;
+        }
+        if index_path.exists() {
+            let _ = fs::copy(&index_path, &bak_path);
+        }
         if fs::rename(&tmp_path, &index_path).is_err() {
             let _ = fs::remove_file(&index_path);
             fs::rename(&tmp_path, &index_path)?;
@@ -235,6 +242,7 @@ impl SpoolStore {
         let updated = job.clone();
         self.persist_locked(&jobs)?;
         drop(jobs);
+        self.emit_changed();
         if should_wake {
             self.wake_worker();
         }
@@ -349,6 +357,40 @@ impl SpoolStore {
     }
 }
 
+fn load_jobs_fail_closed(index_path: &Path, bak_path: &Path) -> Result<Vec<SpoolJob>> {
+    if !index_path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(index_path).context("lettura index.json fallita")?;
+    if raw.trim().is_empty() {
+        if bak_path.exists()
+            && let Ok(bak_raw) = fs::read_to_string(bak_path)
+            && let Ok(recovered) = serde_json::from_str::<Vec<SpoolJob>>(&bak_raw)
+        {
+            warn!("index.json vuoto: coda ripristinata da index.json.bak");
+            return Ok(recovered);
+        }
+        return Ok(Vec::new());
+    }
+    match serde_json::from_str::<Vec<SpoolJob>>(&raw) {
+        Ok(list) => Ok(list),
+        Err(primary_err) => {
+            if bak_path.exists()
+                && let Ok(bak_raw) = fs::read_to_string(bak_path)
+                && let Ok(recovered) = serde_json::from_str::<Vec<SpoolJob>>(&bak_raw)
+            {
+                warn!(
+                    error = %primary_err,
+                    "index.json corrotto: coda ripristinata da index.json.bak"
+                );
+                let _ = fs::copy(bak_path, index_path);
+                return Ok(recovered);
+            }
+            bail!("index.json corrotto ({primary_err}) e nessun backup valido in index.json.bak");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,5 +447,53 @@ mod tests {
         let (name, ext) = sanitize_file_name("../../etc/Brochure:2026.PDF");
         assert_eq!(name, "Brochure_2026.PDF");
         assert_eq!(ext, "pdf");
+    }
+
+    #[test]
+    fn corrupted_index_json_fails_closed_and_update_emits_sse() {
+        let dir = std::env::temp_dir().join(format!("kp_spool_fail_{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("index.json"), "{broken_json").unwrap();
+        assert!(SpoolStore::open(dir.clone()).is_err());
+
+        fs::remove_file(dir.join("index.json")).unwrap();
+        let store = SpoolStore::open(dir.clone()).unwrap();
+        let mut rx = store.subscribe_events();
+        let job = SpoolJob {
+            id: "j1".to_string(),
+            file_name: "a.pdf".to_string(),
+            source_ext: "pdf".to_string(),
+            status: SpoolJobStatus::Hold,
+            printer_id: String::new(),
+            printer_name: "Test".to_string(),
+            printer_ip: String::new(),
+            raw_port: 9100,
+            origin: "Test".to_string(),
+            owner_user: None,
+            project_tag: None,
+            paper_label: "A4".to_string(),
+            engine_label: String::new(),
+            summary: String::new(),
+            copies: 1,
+            source_bytes: 10,
+            payload_bytes: 0,
+            payload_ext: None,
+            bytes_sent: 0,
+            has_source: true,
+            has_payload: false,
+            settings_json: None,
+            created_at: 1,
+            updated_at: 1,
+            queued_at: None,
+            printed_at: None,
+            print_count: 0,
+            last_error: None,
+        };
+        store.insert_job(job).unwrap();
+        let _ = rx.try_recv(); // job.created
+        store.update_job("j1", |j| j.status = SpoolJobStatus::Processed).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(SpoolEvent::JobsChanged)));
+
+        let _ = fs::remove_dir_all(dir);
     }
 }

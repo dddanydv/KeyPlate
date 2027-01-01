@@ -4,7 +4,11 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { isTauriRuntime } from "../lib/api";
   import { t } from "../lib/i18n.svelte";
-  import { downloadAndInstallUpdate, type UpdateCheckDto } from "../lib/settingsApi";
+  import {
+    downloadAndInstallUpdate,
+    openAndroidInstallSettings,
+    type UpdateCheckDto,
+  } from "../lib/settingsApi";
   import {
     spoolerApplyUpdate,
     spoolerHealth,
@@ -16,7 +20,7 @@
     downloaded: number;
     total: number;
     percent: number;
-    stage: "idle" | "downloading" | "installing" | "done" | "error";
+    stage: "idle" | "downloading" | "waiting_permission" | "installing" | "done" | "error";
     error?: string;
   }
 
@@ -146,7 +150,11 @@
         if (h && h.version.replace(/^v/i, "") === wanted) {
           reconnected = true;
           spDone = true;
-          spStatus = t("updater.spooler_done", { version: res.updated_to });
+          const extras: string[] = [];
+          if (res.sha256_verified) extras.push("SHA-256 OK");
+          if (res.ui_updated) extras.push("Web UI");
+          const suffix = extras.length > 0 ? ` (${extras.join(" · ")})` : "";
+          spStatus = `${t("updater.spooler_done", { version: res.updated_to })}${suffix}`;
           break;
         }
       }
@@ -189,18 +197,23 @@
         return;
       }
       const stage =
-        p.stage === "installing"
-          ? "installing"
-          : p.stage === "done"
-            ? "done"
-            : "downloading";
+        p.stage === "waiting_permission"
+          ? "waiting_permission"
+          : p.stage === "installing"
+            ? "installing"
+            : p.stage === "done"
+              ? "done"
+              : "downloading";
       progress = {
         downloaded: p.downloaded ?? progress.downloaded,
         total: p.total ?? progress.total,
         percent: p.percent ?? progress.percent,
         stage,
       };
-      if (stage === "installing") {
+      if (stage === "waiting_permission") {
+        statusMsg = t("updater.android_allow_unknown");
+        busy = false;
+      } else if (stage === "installing") {
         statusMsg = t("updater.launching_installer");
         busy = false;
       }
@@ -271,13 +284,15 @@
         {/each}
       </ul>
 
-      {#if progress.stage === "downloading" || progress.stage === "installing" || progress.stage === "done"}
+      {#if progress.stage === "downloading" || progress.stage === "waiting_permission" || progress.stage === "installing" || progress.stage === "done"}
         <div class="upd-progress-box">
           <div class="upd-prog-head">
             <span>
               {progress.stage === "downloading"
                 ? t("updater.downloading")
-                : t("updater.launching_installer")}
+                : progress.stage === "waiting_permission"
+                  ? t("updater.android_allow_unknown_short")
+                  : t("updater.launching_installer")}
             </span>
             <span class="mono">
               {#if progress.percent > 0}
@@ -298,7 +313,19 @@
       {/if}
 
       {#if statusMsg}
-        <div class="upd-banner ok">{statusMsg}</div>
+        <div class="upd-banner ok">
+          <span>{statusMsg}</span>
+          {#if progress.stage === "waiting_permission"}
+            <button
+              type="button"
+              class="btn secondary sm"
+              style="margin-top: 8px; display: block;"
+              onclick={openAndroidInstallSettings}
+            >
+              {t("updater.android_open_settings")}
+            </button>
+          {/if}
+        </div>
       {/if}
       {#if errMsg}
         <div class="upd-banner err">{errMsg}</div>

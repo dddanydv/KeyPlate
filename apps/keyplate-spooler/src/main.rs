@@ -109,6 +109,10 @@ struct Cli {
     /// Scarica e installa l'ultima release di keyplate-spooler su questo server ed esce.
     #[arg(long, default_value_t = false)]
     self_update: bool,
+
+    /// Richiede autenticazione HTTP Basic/Token anche sulla Stampante Virtuale IPP (/ipp/print).
+    #[arg(long, env = "KEYPLATE_IPP_REQUIRE_AUTH", default_value_t = false)]
+    ipp_require_auth: bool,
 }
 
 #[derive(Clone)]
@@ -119,6 +123,8 @@ struct AppState {
     ipp: IppVirtualPrinter,
     webhooks: WebhookStore,
     max_upload_bytes: u64,
+    ipp_require_auth: bool,
+    ui_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -692,7 +698,7 @@ async fn apply_system_update(
     if !ctx.is_admin() {
         return Err(forbidden("Solo un Admin può aggiornare il server Spooler."));
     }
-    let (res, exe_path) = updater::download_and_replace_binary(false)
+    let (res, exe_path) = updater::download_and_replace_binary(false, state.ui_dir.as_deref())
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
     updater::spawn_clean_restart(exe_path);
@@ -1389,8 +1395,16 @@ async fn ipp_virtual_printer_handler(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    ipp_server::handle_ipp_http(&state.ipp, &state.store, &headers, body, state.max_upload_bytes)
-        .await
+    ipp_server::handle_ipp_http(
+        &state.ipp,
+        &state.store,
+        &state.auth,
+        state.ipp_require_auth,
+        &headers,
+        body,
+        state.max_upload_bytes,
+    )
+    .await
 }
 
 async fn rpc_handler(
@@ -1499,11 +1513,16 @@ async fn main() -> anyhow::Result<()> {
         }
         return Ok(());
     }
+    let resolved_ui_dir = cli.ui_dir.clone().or_else(|| {
+        let candidate = cli.data_dir.join("ui-dist");
+        candidate.is_dir().then_some(candidate)
+    });
+
     if cli.self_update {
-        let (res, _) = updater::download_and_replace_binary(false).await?;
+        let (res, _) = updater::download_and_replace_binary(false, resolved_ui_dir.as_deref()).await?;
         println!(
-            "Aggiornato: v{} -> {} ({}). Riavvia il servizio se attivo (es. sudo systemctl restart keyplate-spooler).",
-            res.previous_version, res.updated_to, res.asset_name
+            "Aggiornato: v{} -> {} ({}, sha256_verified={}, ui_updated={}). Riavvia il servizio se attivo.",
+            res.previous_version, res.updated_to, res.asset_name, res.sha256_verified, res.ui_updated
         );
         return Ok(());
     }
@@ -1558,7 +1577,7 @@ async fn main() -> anyhow::Result<()> {
             host_label: cli.mdns_host.unwrap_or_else(mdns::default_host_label),
             ipv4: lan_ip,
             port: cli.bind.port(),
-            uuid: Uuid::new_v4().to_string(),
+            uuid: mdns::load_or_create_persistent_uuid(&cli.data_dir),
         };
         tokio::spawn(async move {
             mdns::run_mdns_responder(mdns_cfg).await;
@@ -1571,6 +1590,8 @@ async fn main() -> anyhow::Result<()> {
         ipp,
         webhooks,
         max_upload_bytes,
+        ipp_require_auth: cli.ipp_require_auth,
+        ui_dir: resolved_ui_dir.clone(),
     };
 
     let cors = CorsLayer::new()
