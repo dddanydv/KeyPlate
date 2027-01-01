@@ -293,6 +293,7 @@ pub fn inspect_icc_file(path: &Path) -> Result<IccProfileInfo, ColorError> {
 /// Cerca automaticamente i profili `.icc` / `.icm` nelle directory di sistema
 /// (Windows, macOS, Linux) e nelle cartelle extra indicate (es. `./profiles`).
 pub fn discover_system_profiles(extra_dirs: &[PathBuf]) -> Vec<IccProfileInfo> {
+    #[cfg_attr(not(any(target_os = "windows", target_os = "macos", target_os = "linux")), allow(unused_mut))]
     let mut search_dirs: Vec<PathBuf> = extra_dirs.to_vec();
 
     #[cfg(target_os = "windows")]

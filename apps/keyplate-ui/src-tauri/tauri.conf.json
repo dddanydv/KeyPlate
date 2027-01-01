@@ -1,6 +1,6 @@
 {
     "productName":  "Keyplate",
-    "version":  "1.2.0",
+    "version":  "1.2.1",
     "identifier":  "dev.keyplate.studio",
     "build":  {
                   "beforeDevCommand":  "npm run dev",

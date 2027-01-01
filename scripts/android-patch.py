@@ -118,6 +118,7 @@ def patch_manifest() -> None:
             "android.permission.NEARBY_WIFI_DEVICES",
             {a("usesPermissionFlags"): "neverForLocation"},
         ),
+        ("android.permission.ACCESS_LOCAL_NETWORK", {}),
     ]
     for perm_name, extra_attrs in required_perms:
         if perm_name not in existing_perms:
@@ -226,8 +227,9 @@ def patch_main_activity() -> None:
           companion object {{
             private const val PERM_REQ_CODE = 4201
             private const val PREFS_NAME = "keyplate_native_prefs"
-            private const val KEY_NOTIF_PROMPTED = "notif_prompted_v3"
+            private const val KEY_PERMS_PROMPTED = "runtime_perms_prompted_v4"
             private const val SHARED_QUEUE_FILE = "pending-shared-files.json"
+            private const val PERM_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
           }}
 
           private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -241,6 +243,7 @@ def patch_main_activity() -> None:
           private var pendingInstallApk: File? = null
 
           private var hadNotifPerm = false
+          private var hadLocalNetPerm = false
           private var hadInstallPerm = false
 
           override fun onCreate(savedInstanceState: Bundle?) {{
@@ -248,6 +251,7 @@ def patch_main_activity() -> None:
 
             ensureNotificationChannel()
             hadNotifPerm = hasNotificationPermission()
+            hadLocalNetPerm = hasLocalNetworkPermission()
             hadInstallPerm = canInstallPackages()
             loadPersistedSharedFiles()
 
@@ -265,7 +269,7 @@ def patch_main_activity() -> None:
             ViewCompat.requestApplyInsets(contentView)
 
             handleIncomingIntent(intent, notifyWebView = false)
-            window.decorView.postDelayed({{ requestNotificationPermissionOnce() }}, 900L)
+            window.decorView.postDelayed({{ requestInitialPermissionsOnce() }}, 900L)
           }}
 
           override fun onWebViewCreate(webView: WebView) {{
@@ -278,9 +282,11 @@ def patch_main_activity() -> None:
             super.onResume()
 
             val nowNotif = hasNotificationPermission()
+            val nowLocalNet = hasLocalNetworkPermission()
             val nowInstall = canInstallPackages()
-            if (nowNotif != hadNotifPerm || nowInstall != hadInstallPerm) {{
+            if (nowNotif != hadNotifPerm || nowLocalNet != hadLocalNetPerm || nowInstall != hadInstallPerm) {{
               hadNotifPerm = nowNotif
+              hadLocalNetPerm = nowLocalNet
               hadInstallPerm = nowInstall
               if (nowNotif) ensureNotificationChannel()
               dispatchWebViewEvent("keyplate-permissions-updated", buildPermissionsJson().toString())
@@ -317,9 +323,10 @@ def patch_main_activity() -> None:
             if (requestCode != PERM_REQ_CODE) return
 
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            prefs.edit().putBoolean(KEY_NOTIF_PROMPTED, true).apply()
+            prefs.edit().putBoolean(KEY_PERMS_PROMPTED, true).apply()
 
             hadNotifPerm = hasNotificationPermission()
+            hadLocalNetPerm = hasLocalNetworkPermission()
             if (hadNotifPerm) {{
               ensureNotificationChannel()
             }}
@@ -336,6 +343,16 @@ def patch_main_activity() -> None:
               true
             }}
 
+          private fun hasLocalNetworkPermission(): Boolean {{
+            if (Build.VERSION.SDK_INT >= 36) {{
+              return hasPerm(PERM_ACCESS_LOCAL_NETWORK) || hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }}
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+              return hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }}
+            return true
+          }}
+
           private fun canInstallPackages(): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
               packageManager.canRequestPackageInstalls()
@@ -346,6 +363,7 @@ def patch_main_activity() -> None:
           private fun buildPermissionsJson(): JSONObject {{
             return JSONObject().apply {{
               put("postNotifications", hasNotificationPermission())
+              put("localNetwork", hasLocalNetworkPermission())
               put(
                 "nearbyWifi",
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
@@ -373,17 +391,31 @@ def patch_main_activity() -> None:
             nm.createNotificationChannel(ch)
           }}
 
-          private fun requestNotificationPermissionOnce() {{
+          private fun collectMissingRuntimePermissions(): Array<String> {{
+            val toAsk = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+              if (!hasPerm(Manifest.permission.POST_NOTIFICATIONS)) {{
+                toAsk.add(Manifest.permission.POST_NOTIFICATIONS)
+              }}
+              if (!hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)) {{
+                toAsk.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+              }}
+            }}
+            if (Build.VERSION.SDK_INT >= 36 && !hasPerm(PERM_ACCESS_LOCAL_NETWORK)) {{
+              toAsk.add(PERM_ACCESS_LOCAL_NETWORK)
+            }}
+            return toAsk.toTypedArray()
+          }}
+
+          private fun requestInitialPermissionsOnce() {{
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-            if (hasNotificationPermission()) return
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            if (prefs.getBoolean(KEY_NOTIF_PROMPTED, false)) return
-            prefs.edit().putBoolean(KEY_NOTIF_PROMPTED, true).apply()
-            ActivityCompat.requestPermissions(
-              this,
-              arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-              PERM_REQ_CODE
-            )
+            if (prefs.getBoolean(KEY_PERMS_PROMPTED, false)) return
+            val missing = collectMissingRuntimePermissions()
+            prefs.edit().putBoolean(KEY_PERMS_PROMPTED, true).apply()
+            if (missing.isNotEmpty()) {{
+              ActivityCompat.requestPermissions(this, missing, PERM_REQ_CODE)
+            }}
           }}
 
           private fun openInstallUnknownAppsSettings() {{
@@ -840,6 +872,22 @@ def patch_main_activity() -> None:
                   arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                   PERM_REQ_CODE
                 )
+              }}
+              return "prompt"
+            }}
+
+            @JavascriptInterface
+            fun requestLocalNetworkPermissions(): String {{
+              val toAsk = mutableListOf<String>()
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)) {{
+                toAsk.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+              }}
+              if (Build.VERSION.SDK_INT >= 36 && !hasPerm(PERM_ACCESS_LOCAL_NETWORK)) {{
+                toAsk.add(PERM_ACCESS_LOCAL_NETWORK)
+              }}
+              if (toAsk.isEmpty()) return "granted"
+              runOnUiThread {{
+                ActivityCompat.requestPermissions(this@MainActivity, toAsk.toTypedArray(), PERM_REQ_CODE)
               }}
               return "prompt"
             }}

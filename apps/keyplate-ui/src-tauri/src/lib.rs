@@ -40,6 +40,7 @@ fn detect_cli_open_file() -> Option<String> {
     extract_supported_file(raw.iter().map(String::as_str))
 }
 
+#[cfg(not(target_os = "android"))]
 fn dispatch_open_file(app: &tauri::AppHandle, path: String) {
     use tauri::{Emitter, Manager};
     if let Some(pending) = app.try_state::<PendingOpenFile>()
@@ -401,6 +402,7 @@ fn import_picked_file(
 pub fn run() {
     let initial_file = detect_cli_open_file();
 
+    #[cfg_attr(not(desktop), allow(unused_mut))]
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]
