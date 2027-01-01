@@ -565,6 +565,12 @@ wizard:
   ipp_install_opt: "Installa anche la Stampante Virtuale IPP su questo computer ({os})"
   ipp_install_ok: "Stampante Virtuale IPP installata ({name})."
   ipp_install_warn: "Spooler salvato; la stampante IPP richiede privilegi admin (riprova in Impostazioni)."
+  reconfigure_btn: "Riconfigura Keyplate"
+  scan_spooler_btn: "Cerca Spooler in LAN"
+  scan_spooler_busy: "Scansione porta 8740…"
+  scan_spooler_none: "Nessuno Spooler Keyplate trovato sulla porta 8740."
+  active_session_note: "Sessione attiva come {user}."
+  disconnect_session: "Disconnetti / cambia account"
 
 errors:
   details_btn: "Dettagli"
@@ -1433,3 +1439,17 @@ notifications:
   snmp_offline_body: "{printer} ({ip}) non risponde sulla rete."
   test_title: "Keyplate Studio"
   test_body: "Le notifiche locali sono attive su questo dispositivo."
+  update_available_title: "Disponibile Keyplate {version}"
+  update_available_body: "Aggiorna da v{current} a {version} direttamente da Keyplate."
+
+updater:
+  kicker: "Aggiornamento Disponibile"
+  title: "Nuova versione di Keyplate pronta"
+  whats_new: "Novità di questa versione"
+  default_notes: "Include miglioramenti di stabilità, correzioni e aggiornamenti del motore."
+  download_install: "Scarica e aggiorna"
+  downloading: "Download in corso…"
+  launching_installer: "Avvio dell'installer di sistema…"
+  download_error: "Impossibile scaricare il pacchetto di aggiornamento."
+  skip_version: "Salta questa versione"
+  open_github: "Apri su GitHub"

@@ -565,6 +565,12 @@ wizard:
   ipp_install_opt: "Also install Virtual IPP Hold Queue on this computer ({os})"
   ipp_install_ok: "Virtual IPP printer installed ({name})."
   ipp_install_warn: "Spooler saved; Virtual IPP needs admin rights (you can retry in Settings)."
+  reconfigure_btn: "Reconfigure Keyplate"
+  scan_spooler_btn: "Scan LAN for Spooler"
+  scan_spooler_busy: "Searching port 8740…"
+  scan_spooler_none: "No Keyplate Spooler found on port 8740."
+  active_session_note: "Currently signed in as {user}."
+  disconnect_session: "Sign out / switch account"
 
 errors:
   details_btn: "Details"
@@ -1433,3 +1439,17 @@ notifications:
   snmp_offline_body: "{printer} ({ip}) is not responding."
   test_title: "Keyplate Studio"
   test_body: "Local notifications are active on this device."
+  update_available_title: "Keyplate {version} is available"
+  update_available_body: "Update from v{current} to {version} directly from Keyplate."
+
+updater:
+  kicker: "Update Available"
+  title: "A new version of Keyplate is ready"
+  whats_new: "Highlights in this release"
+  default_notes: "Includes stability improvements, bug fixes, and updated studio components."
+  download_install: "Download & Update"
+  downloading: "Downloading update…"
+  launching_installer: "Opening system installer…"
+  download_error: "Could not download the update package."
+  skip_version: "Skip this version"
+  open_github: "View on GitHub"

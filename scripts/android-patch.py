@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Configura il progetto Tauri Android generato prima della compilazione APK:
 1. Installa le Adaptive Icons Android con safe zone 62% e sfondo #F9F9F7.
-2. Aggiunge permessi LAN + runtime Android 13+ e intent-filter ACTION_SEND /
-   ACTION_SEND_MULTIPLE / ACTION_VIEW in AndroidManifest.xml.
-3. Scrive MainActivity.kt con Edge-to-Edge safe area, permessi runtime e
-   ricezione sicura dei file condivisi (content:// -> shared-inbox).
+2. Aggiunge permessi LAN + runtime Android 13+ + REQUEST_INSTALL_PACKAGES,
+   FileProvider e intent-filter ACTION_SEND / ACTION_SEND_MULTIPLE / ACTION_VIEW.
+3. Scrive MainActivity.kt con:
+   - Edge-to-Edge safe area
+   - Permessi runtime + callback verso WebView (refresh immediato al Consenti)
+   - Ricezione sicura file condivisi (content:// -> shared-inbox)
+   - Downloader & installer APK in-app tramite FileProvider
 """
 
 from pathlib import Path
@@ -59,7 +62,19 @@ def patch_adaptive_icons() -> None:
     )
     (anydpi / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
     (anydpi / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
-    print("[android-patch] Adaptive icons applicate con safe zone.")
+
+    xml_dir = res_dir / "xml"
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    (xml_dir / "keyplate_file_paths.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<paths>\n"
+        '    <files-path name="updates" path="updates/" />\n'
+        '    <files-path name="files" path="." />\n'
+        '    <cache-path name="cache" path="." />\n'
+        "</paths>\n",
+        encoding="utf-8",
+    )
+    print("[android-patch] Adaptive icons e FileProvider paths applicati.")
 
 
 def add_intent_filter(activity: ET.Element, action_name: str, mimes: list[str], extra_categories: list[str] | None = None) -> None:
@@ -91,6 +106,7 @@ def patch_manifest() -> None:
         ("android.permission.ACCESS_WIFI_STATE", {}),
         ("android.permission.CHANGE_WIFI_MULTICAST_STATE", {}),
         ("android.permission.POST_NOTIFICATIONS", {}),
+        ("android.permission.REQUEST_INSTALL_PACKAGES", {}),
         (
             "android.permission.NEARBY_WIFI_DEVICES",
             {a("usesPermissionFlags"): "neverForLocation"},
@@ -104,6 +120,31 @@ def patch_manifest() -> None:
     app = root.find("application")
     if app is not None:
         app.set(a("usesCleartextTraffic"), "true")
+
+        has_provider = any(
+            el.attrib.get(a("authorities")) in ("${applicationId}.fileprovider", "dev.keyplate.studio.fileprovider")
+            for el in app.findall("provider")
+        )
+        if not has_provider:
+            prov = ET.SubElement(
+                app,
+                "provider",
+                {
+                    a("name"): "androidx.core.content.FileProvider",
+                    a("authorities"): "${applicationId}.fileprovider",
+                    a("exported"): "false",
+                    a("grantUriPermissions"): "true",
+                },
+            )
+            ET.SubElement(
+                prov,
+                "meta-data",
+                {
+                    a("name"): "android.support.FILE_PROVIDER_PATHS",
+                    a("resource"): "@xml/keyplate_file_paths",
+                },
+            )
+
         for act in app.findall("activity"):
             act_name = act.attrib.get(a("name"), "")
             if act_name.endswith("MainActivity"):
@@ -120,7 +161,7 @@ def patch_manifest() -> None:
                 break
 
     tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
-    print("[android-patch] AndroidManifest.xml aggiornato (permessi + share intents).")
+    print("[android-patch] AndroidManifest.xml aggiornato (permessi, FileProvider, share intents).")
 
 
 def patch_main_activity() -> None:
@@ -144,24 +185,34 @@ def patch_main_activity() -> None:
         import android.net.Uri
         import android.os.Build
         import android.os.Bundle
+        import android.os.FileObserver
         import android.provider.OpenableColumns
         import android.view.View
         import android.view.ViewGroup
         import android.webkit.WebView
         import androidx.core.app.ActivityCompat
         import androidx.core.content.ContextCompat
+        import androidx.core.content.FileProvider
         import androidx.core.view.ViewCompat
         import androidx.core.view.WindowInsetsCompat
         import org.json.JSONArray
+        import org.json.JSONObject
         import java.io.File
         import java.io.FileOutputStream
+        import java.net.HttpURLConnection
+        import java.net.URL
+        import java.util.concurrent.atomic.AtomicBoolean
 
         class MainActivity : TauriActivity() {{
           companion object {{
             private const val PERM_REQ_CODE = 4201
             private const val PREFS_NAME = "keyplate_native_prefs"
             private const val KEY_PERMS_ASKED = "runtime_perms_requested_v1"
+            private const val UPDATE_REQ_FILE = "pending-apk-download.json"
           }}
+
+          private var updateObserver: FileObserver? = null
+          private val updateBusy = AtomicBoolean(false)
 
           override fun onCreate(savedInstanceState: Bundle?) {{
             super.onCreate(savedInstanceState)
@@ -179,14 +230,32 @@ def patch_main_activity() -> None:
             }}
             ViewCompat.requestApplyInsets(contentView)
 
+            startUpdateWatcher()
             requestRuntimePermissionsIfNeeded()
             handleIncomingIntent(intent, notifyWebView = false)
+          }}
+
+          override fun onDestroy() {{
+            updateObserver?.stopWatching()
+            updateObserver = null
+            super.onDestroy()
           }}
 
           override fun onNewIntent(intent: Intent) {{
             super.onNewIntent(intent)
             setIntent(intent)
             handleIncomingIntent(intent, notifyWebView = true)
+          }}
+
+          override fun onRequestPermissionsResult(
+            requestCode: Int,
+            permissions: Array<out String>,
+            grantResults: IntArray
+          ) {{
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+            if (requestCode == PERM_REQ_CODE) {{
+              dispatchWebViewEvent("keyplate-permissions-updated", null)
+            }}
           }}
 
           private fun requestRuntimePermissionsIfNeeded() {{
@@ -210,6 +279,145 @@ def patch_main_activity() -> None:
             }}
           }}
 
+          private fun startUpdateWatcher() {{
+            val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO
+            val onEventHandler: (Int, String?) -> Unit = {{ _, path ->
+              if (path == UPDATE_REQ_FILE) {{
+                processPendingApkDownload()
+              }}
+            }}
+            val obs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+              object : FileObserver(filesDir, mask) {{
+                override fun onEvent(event: Int, path: String?) = onEventHandler(event, path)
+              }}
+            }} else {{
+              @Suppress("DEPRECATION")
+              object : FileObserver(filesDir.absolutePath, mask) {{
+                override fun onEvent(event: Int, path: String?) = onEventHandler(event, path)
+              }}
+            }}
+            obs.startWatching()
+            updateObserver = obs
+          }}
+
+          private fun processPendingApkDownload() {{
+            val reqFile = File(filesDir, UPDATE_REQ_FILE)
+            if (!reqFile.exists()) return
+            if (!updateBusy.compareAndSet(false, true)) return
+
+            val raw = try {{
+              val txt = reqFile.readText(Charsets.UTF_8)
+              reqFile.delete()
+              txt
+            }} catch (_: Exception) {{
+              updateBusy.set(false)
+              return
+            }}
+
+            Thread {{
+              try {{
+                val json = JSONObject(raw)
+                val downloadUrl = json.getString("url")
+                val fileName = json.optString("fileName", "Keyplate-update.apk")
+                val expectedTotal = json.optLong("totalBytes", 0L)
+
+                val updatesDir = File(filesDir, "updates")
+                if (!updatesDir.exists()) updatesDir.mkdirs()
+                val apkFile = File(updatesDir, fileName)
+                if (apkFile.exists()) apkFile.delete()
+
+                emitUpdateProgress(0L, expectedTotal, 0, "downloading", null)
+                val conn = openFollowingRedirects(downloadUrl)
+                val contentLen = conn.contentLengthLong.takeIf {{ it > 0 }} ?: expectedTotal
+                var downloaded = 0L
+                var lastEmit = 0L
+
+                conn.inputStream.use {{ input ->
+                  FileOutputStream(apkFile).use {{ output ->
+                    val buf = ByteArray(16384)
+                    while (true) {{
+                      val n = input.read(buf)
+                      if (n <= 0) break
+                      output.write(buf, 0, n)
+                      downloaded += n
+                      val now = System.currentTimeMillis()
+                      if (now - lastEmit >= 160L) {{
+                        lastEmit = now
+                        val pct = if (contentLen > 0) ((downloaded * 100L) / contentLen).toInt().coerceIn(0, 99) else 0
+                        emitUpdateProgress(downloaded, contentLen, pct, "downloading", null)
+                      }}
+                    }}
+                  }}
+                }}
+                conn.disconnect()
+
+                emitUpdateProgress(downloaded, contentLen.coerceAtLeast(downloaded), 100, "installing", null)
+                runOnUiThread {{ launchApkInstaller(apkFile) }}
+              }} catch (e: Exception) {{
+                emitUpdateProgress(0L, 0L, 0, "error", e.message ?: "Errore download APK")
+              }} finally {{
+                updateBusy.set(false)
+              }}
+            }}.start()
+          }}
+
+          private fun openFollowingRedirects(startUrl: String): HttpURLConnection {{
+            var current = startUrl
+            for (hop in 0 until 6) {{
+              val conn = (URL(current).openConnection() as HttpURLConnection).apply {{
+                instanceFollowRedirects = false
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "Keyplate-Android-Updater")
+              }}
+              val code = conn.responseCode
+              if (code in 300..399) {{
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) throw IllegalStateException("Redirect senza Location")
+                current = URL(URL(current), loc).toString()
+                continue
+              }}
+              if (code !in 200..299) {{
+                conn.disconnect()
+                throw IllegalStateException("Download HTTP $code")
+              }}
+              return conn
+            }}
+            throw IllegalStateException("Troppi redirect durante il download")
+          }}
+
+          private fun launchApkInstaller(apkFile: File) {{
+            try {{
+              val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+              val installIntent = Intent(Intent.ACTION_VIEW).apply {{
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }}
+              startActivity(installIntent)
+            }} catch (e: Exception) {{
+              emitUpdateProgress(0L, 0L, 0, "error", e.message ?: "Impossibile avviare l'installer APK")
+            }}
+          }}
+
+          private fun emitUpdateProgress(
+            downloaded: Long,
+            total: Long,
+            percent: Int,
+            stage: String,
+            error: String?
+          ) {{
+            val obj = JSONObject().apply {{
+              put("downloaded", downloaded)
+              put("total", total)
+              put("percent", percent)
+              put("stage", stage)
+              if (error != null) put("error", error)
+            }}
+            dispatchWebViewEvent("keyplate-update-progress", obj.toString())
+          }}
+
           private fun handleIncomingIntent(intent: Intent?, notifyWebView: Boolean) {{
             if (intent == null) return
             val uris = extractSharedUris(intent)
@@ -223,7 +431,7 @@ def patch_main_activity() -> None:
 
             appendPendingSharedFiles(copied)
             if (notifyWebView) {{
-              notifyWebViewSharedInbox()
+              dispatchWebViewEvent("keyplate-shared-inbox", null)
             }}
           }}
 
@@ -352,14 +560,16 @@ def patch_main_activity() -> None:
             return null
           }}
 
-          private fun notifyWebViewSharedInbox() {{
-            val root = findViewById<View>(android.R.id.content)
-            val wv = findWebView(root) ?: return
-            wv.post {{
-              wv.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('keyplate-shared-inbox'));",
-                null
-              )
+          private fun dispatchWebViewEvent(name: String, detailJson: String?) {{
+            runOnUiThread {{
+              val root = findViewById<View>(android.R.id.content)
+              val wv = findWebView(root) ?: return@runOnUiThread
+              val js = if (detailJson != null) {{
+                "window.dispatchEvent(new CustomEvent('$name', {{ detail: $detailJson }}));"
+              }} else {{
+                "window.dispatchEvent(new CustomEvent('$name'));"
+              }}
+              wv.post {{ wv.evaluateJavascript(js, null) }}
             }}
           }}
         }}

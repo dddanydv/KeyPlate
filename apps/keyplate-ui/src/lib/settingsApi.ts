@@ -27,6 +27,15 @@ export interface DiscoveredPrinterDto {
   snmp_reachable: boolean;
 }
 
+export interface DiscoveredSpoolerDto {
+  ip: string;
+  port: number;
+  url: string;
+  version: string | null;
+  auth_mode: string;
+  auth_required: boolean;
+}
+
 export interface ConnectionTestDto {
   ip: string;
   raw_port: number;
@@ -153,6 +162,17 @@ export async function discoverPrintersInSubnet(
   });
 }
 
+export async function discoverLanSpoolers(
+  subnet: string | null = null,
+  port = 8740
+): Promise<DiscoveredSpoolerDto[]> {
+  if (!isTauriRuntime()) return [];
+  return invoke<DiscoveredSpoolerDto[]>("discover_lan_spoolers", {
+    subnet,
+    port,
+  });
+}
+
 export async function inspectPpdMeta(ppdPath: string): Promise<PpdMetaDto> {
   if (!isTauriRuntime()) {
     return {
@@ -205,11 +225,27 @@ export async function pickPpdFile(): Promise<string | null> {
   return importPickedFile(selected, "ppd");
 }
 
+export interface ReleaseAssetDto {
+  name: string;
+  downloadUrl: string;
+  size: number;
+}
+
 export interface UpdateCheckDto {
   status: "up_to_date" | "update_available" | "no_releases";
   currentVersion: string;
   latestVersion?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
   releaseUrl?: string;
+  asset?: ReleaseAssetDto | null;
+}
+
+export interface UpdateInstallResultDto {
+  mode: string;
+  path: string;
+  message: string;
 }
 
 function compareSemver(a: string, b: string): number {
@@ -219,6 +255,39 @@ function compareSemver(a: string, b: string): number {
     if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
   }
   return 0;
+}
+
+function pickPlatformAsset(
+  assets: ReleaseAssetDto[],
+  host: VirtualIppHostInfoDto
+): ReleaseAssetDto | null {
+  const lower = (a: ReleaseAssetDto) => a.name.toLowerCase();
+  const isArm = host.arch.toLowerCase().includes("aarch64") || host.arch.toLowerCase().includes("arm");
+
+  if (host.os === "android") {
+    return assets.find((a) => lower(a).endsWith(".apk")) ?? null;
+  }
+  if (host.os === "windows") {
+    const preferredArch = isArm ? "arm64" : "x64";
+    return (
+      assets.find((a) => lower(a).includes(preferredArch) && lower(a).endsWith("-setup.exe")) ??
+      assets.find((a) => lower(a).includes(preferredArch) && lower(a).endsWith(".msi")) ??
+      assets.find((a) => lower(a).endsWith("-setup.exe")) ??
+      assets.find((a) => lower(a).endsWith(".msi")) ??
+      null
+    );
+  }
+  if (host.os === "macos") {
+    return assets.find((a) => lower(a).endsWith(".dmg")) ?? null;
+  }
+  if (host.os === "linux") {
+    return (
+      assets.find((a) => lower(a).endsWith(".appimage")) ??
+      assets.find((a) => lower(a).endsWith(".deb")) ??
+      null
+    );
+  }
+  return null;
 }
 
 export async function checkAppUpdate(currentVersion: string): Promise<UpdateCheckDto> {
@@ -231,16 +300,38 @@ export async function checkAppUpdate(currentVersion: string): Promise<UpdateChec
   if (!resp.ok) {
     throw new Error(`GitHub API HTTP ${resp.status}`);
   }
-  const data = (await resp.json()) as { tag_name?: string; html_url?: string };
+  const data = (await resp.json()) as {
+    tag_name?: string;
+    name?: string;
+    body?: string;
+    published_at?: string;
+    html_url?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
+  };
   const latest = (data.tag_name ?? "").trim();
   if (!latest) return { status: "no_releases", currentVersion };
+
+  const mappedAssets: ReleaseAssetDto[] = (data.assets ?? [])
+    .filter((a) => a.name && a.browser_download_url)
+    .map((a) => ({
+      name: a.name as string,
+      downloadUrl: a.browser_download_url as string,
+      size: a.size ?? 0,
+    }));
+
+  const host = await getVirtualIppHostInfo().catch(() => detectBrowserHostInfo());
+  const matchedAsset = pickPlatformAsset(mappedAssets, host);
 
   if (compareSemver(latest, currentVersion) > 0) {
     return {
       status: "update_available",
       currentVersion,
       latestVersion: latest,
+      releaseName: data.name || latest,
+      releaseNotes: data.body || "",
+      publishedAt: data.published_at,
       releaseUrl: data.html_url || "https://github.com/dddanydv/KeyPlate/releases",
+      asset: matchedAsset,
     };
   }
   return {
@@ -248,7 +339,26 @@ export async function checkAppUpdate(currentVersion: string): Promise<UpdateChec
     currentVersion,
     latestVersion: latest,
     releaseUrl: data.html_url,
+    asset: matchedAsset,
   };
+}
+
+export async function downloadAndInstallUpdate(
+  asset: ReleaseAssetDto
+): Promise<UpdateInstallResultDto> {
+  if (!isTauriRuntime()) {
+    window.open(asset.downloadUrl, "_blank", "noopener");
+    return {
+      mode: "browser",
+      path: asset.name,
+      message: "Download avviato nel browser.",
+    };
+  }
+  return invoke<UpdateInstallResultDto>("download_and_install_update", {
+    url: asset.downloadUrl,
+    fileName: asset.name,
+    totalBytes: asset.size || null,
+  });
 }
 
 export interface VirtualIppHostInfoDto {
@@ -270,18 +380,18 @@ export interface VirtualIppInstallResultDto {
 function detectBrowserHostInfo(): VirtualIppHostInfoDto {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : "";
   if (ua.includes("android")) {
-    return { os: "android", os_label: "Android", arch: "mobile", can_auto_install: false };
+    return { os: "android", os_label: "Android", arch: "aarch64", can_auto_install: false };
   }
   if (ua.includes("iphone") || ua.includes("ipad")) {
-    return { os: "ios", os_label: "iOS / iPadOS", arch: "mobile", can_auto_install: false };
+    return { os: "ios", os_label: "iOS / iPadOS", arch: "arm64", can_auto_install: false };
   }
   if (ua.includes("mac os") || ua.includes("macintosh")) {
-    return { os: "macos", os_label: "macOS", arch: "desktop", can_auto_install: false };
+    return { os: "macos", os_label: "macOS", arch: "aarch64", can_auto_install: false };
   }
   if (ua.includes("linux")) {
-    return { os: "linux", os_label: "Linux", arch: "desktop", can_auto_install: false };
+    return { os: "linux", os_label: "Linux", arch: "x86_64", can_auto_install: false };
   }
-  return { os: "windows", os_label: "Windows", arch: "desktop", can_auto_install: false };
+  return { os: "windows", os_label: "Windows", arch: "x86_64", can_auto_install: false };
 }
 
 export async function getVirtualIppHostInfo(): Promise<VirtualIppHostInfoDto> {

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::snmp::fetch_printer_identity;
@@ -25,17 +26,30 @@ pub struct DiscoveredPrinter {
     pub snmp_reachable: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredSpooler {
+    pub ip: Ipv4Addr,
+    pub port: u16,
+    pub url: String,
+    pub version: Option<String>,
+    pub auth_mode: String,
+    pub auth_required: bool,
+}
+
 /// Rileva i primi 3 ottetti della rete IPv4 locale (senza inviare traffico esterno).
 pub fn detect_local_ipv4_prefix() -> Option<[u8; 3]> {
-    let sock = StdUdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect("1.1.1.1:80").ok()?;
-    match sock.local_addr().ok()?.ip() {
-        IpAddr::V4(v4) if !v4.is_loopback() => {
-            let o = v4.octets();
-            Some([o[0], o[1], o[2]])
+    for probe in ["192.168.1.1:80", "10.0.0.1:80", "172.16.0.1:80", "1.1.1.1:80"] {
+        if let Ok(sock) = StdUdpSocket::bind("0.0.0.0:0")
+            && sock.connect(probe).is_ok()
+            && let Ok(SocketAddr::V4(local)) = sock.local_addr()
+            && !local.ip().is_loopback()
+            && !local.ip().is_unspecified()
+        {
+            let o = local.ip().octets();
+            return Some([o[0], o[1], o[2]]);
         }
-        _ => None,
     }
+    None
 }
 
 /// Accetta formati come `"192.168.1"`, `"192.168.1.0"` oppure `"192.168.1.0/24"`.
@@ -119,6 +133,118 @@ pub async fn discover_printers(
     Ok(found)
 }
 
+fn extract_json_str_field(body: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let pos = body.find(&needle)?;
+    let after_key = &body[pos + needle.len()..];
+    let colon = after_key.find(':')?;
+    let rest = after_key[colon + 1..].trim_start();
+    let after_quote = rest.strip_prefix('"')?;
+    let end = after_quote.find('"')?;
+    let val = after_quote[..end].trim();
+    (!val.is_empty()).then(|| val.to_string())
+}
+
+async fn probe_spooler_host(ip: Ipv4Addr, port: u16) -> Option<DiscoveredSpooler> {
+    let addr = SocketAddr::new(IpAddr::V4(ip), port);
+    let mut stream = tokio::time::timeout(Duration::from_millis(380), TcpStream::connect(addr))
+        .await
+        .ok()?
+        .ok()?;
+
+    let req = format!(
+        "GET /api/health HTTP/1.1\r\nHost: {ip}:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    );
+    tokio::time::timeout(Duration::from_millis(600), stream.write_all(req.as_bytes()))
+        .await
+        .ok()?
+        .ok()?;
+
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 512];
+    let _ = tokio::time::timeout(Duration::from_millis(900), async {
+        while buf.len() < 4096 {
+            match stream.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+    })
+    .await;
+
+    let raw = String::from_utf8_lossy(&buf);
+    let first_line = raw.lines().next().unwrap_or("");
+    let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+
+    if first_line.contains(" 200 ") && body.contains("\"hold_count\"") {
+        let version = extract_json_str_field(body, "version");
+        let auth_mode = extract_json_str_field(body, "auth_mode").unwrap_or_else(|| "open".to_string());
+        let auth_required = auth_mode == "multiuser" || auth_mode == "token";
+        return Some(DiscoveredSpooler {
+            ip,
+            port,
+            url: format!("http://{ip}:{port}"),
+            version,
+            auth_mode,
+            auth_required,
+        });
+    }
+
+    if first_line.contains(" 401 ")
+        && (body.to_ascii_lowercase().contains("token")
+            || body.to_ascii_lowercase().contains("keyplate")
+            || body.to_ascii_lowercase().contains("autentic")
+            || body.to_ascii_lowercase().contains("unauthorized"))
+    {
+        return Some(DiscoveredSpooler {
+            ip,
+            port,
+            url: format!("http://{ip}:{port}"),
+            version: None,
+            auth_mode: "token".to_string(),
+            auth_required: true,
+        });
+    }
+
+    None
+}
+
+/// Scopre istanze di `keyplate-spooler` nella sottorete `/24` via TCP + HTTP `/api/health`.
+/// Funziona anche su Android senza richiedere socket UDP/multicast.
+pub async fn discover_spoolers(
+    subnet: Option<&str>,
+    port: u16,
+) -> Result<Vec<DiscoveredSpooler>, DiscoveryError> {
+    let eff_port = if port == 0 { 8740 } else { port };
+    let prefix = match subnet {
+        Some(s) => parse_subnet_prefix(s)?,
+        None => detect_local_ipv4_prefix().ok_or(DiscoveryError::NoLocalSubnet)?,
+    };
+
+    let mut all_hosts: Vec<Ipv4Addr> = (1u8..=254)
+        .map(|d| Ipv4Addr::new(prefix[0], prefix[1], prefix[2], d))
+        .collect();
+    all_hosts.push(Ipv4Addr::LOCALHOST);
+
+    let mut found = Vec::new();
+    for chunk in all_hosts.chunks(64) {
+        let mut handles = Vec::with_capacity(chunk.len());
+        for &ip in chunk {
+            handles.push(tokio::spawn(async move {
+                probe_spooler_host(ip, eff_port).await
+            }));
+        }
+        for handle in handles {
+            if let Ok(Some(sp)) = handle.await {
+                found.push(sp);
+            }
+        }
+    }
+
+    found.sort_by_key(|s| s.ip);
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,5 +255,12 @@ mod tests {
         assert_eq!(parse_subnet_prefix("192.168.1.0").unwrap(), [192, 168, 1]);
         assert_eq!(parse_subnet_prefix("10.0.5.0/24").unwrap(), [10, 0, 5]);
         assert!(parse_subnet_prefix("non-valida").is_err());
+    }
+
+    #[test]
+    fn extracts_spooler_health_fields() {
+        let json = r#"{"version":"1.1.0","hold_count":2,"auth_mode":"multiuser"}"#;
+        assert_eq!(extract_json_str_field(json, "version").as_deref(), Some("1.1.0"));
+        assert_eq!(extract_json_str_field(json, "auth_mode").as_deref(), Some("multiuser"));
     }
 }

@@ -14,6 +14,7 @@
     t,
   } from "../lib/i18n.svelte";
   import {
+    discoverLanSpoolers,
     discoverPrintersInSubnet,
     getVirtualIppHostInfo,
     installVirtualIppPrinter,
@@ -22,6 +23,7 @@
     testPrinterConnection,
     type ConnectionTestDto,
     type DiscoveredPrinterDto,
+    type DiscoveredSpoolerDto,
     type PrinterModelSpecDto,
     type VirtualIppHostInfoDto,
   } from "../lib/settingsApi";
@@ -30,8 +32,11 @@
     saveSpoolerConfig,
     spoolerAuthBootstrap,
     spoolerAuthLogin,
+    spoolerAuthLogout,
+    spoolerAuthMe,
     spoolerAuthRegister,
     spoolerHealth,
+    type SpoolAuthMeDto,
     type SpoolHealthDto,
   } from "../lib/spoolerApi";
   import type { KeyplateConfig } from "../lib/types";
@@ -52,11 +57,13 @@
 
   let {
     config,
+    isReconfigure = false,
     onDone,
     onStartTour,
     onConfigUpdated,
   }: {
     config: KeyplateConfig | null;
+    isReconfigure?: boolean;
     onDone: () => void;
     onStartTour: () => void;
     onConfigUpdated: (next: KeyplateConfig, focusPrinterId?: string) => void;
@@ -82,12 +89,17 @@
   let lanFound = $state<DiscoveredPrinterDto[]>([]);
   let lanEmpty = $state(false);
 
-  // Step 4B: Spooler + Auth + Optional Virtual IPP
+  // Step 4B: Spooler + Discovery + Auth + Optional Virtual IPP
+  let initialSpoolUrl = $state("");
   let spoolUrl = $state("http://192.168.1.205:8740");
   let spoolOrigin = $state("Keyplate Studio");
   let spoolToken = $state("");
+  let activeSession = $state<SpoolAuthMeDto | null>(null);
   let spoolHealthRes = $state<SpoolHealthDto | null>(null);
   let testingSpool = $state(false);
+  let scanningSpoolers = $state(false);
+  let foundSpoolers = $state<DiscoveredSpoolerDto[]>([]);
+  let spoolScanEmpty = $state(false);
   let authAction = $state<"keep_open" | "bootstrap" | "login" | "register">("keep_open");
   let authUser = $state("admin");
   let authDisplay = $state("Studio Admin");
@@ -149,6 +161,44 @@
     }
   }
 
+  async function handleScanSpoolers() {
+    scanningSpoolers = true;
+    errMsg = null;
+    spoolScanEmpty = false;
+    try {
+      const list = await discoverLanSpoolers(null, 8740);
+      foundSpoolers = list;
+      spoolScanEmpty = list.length === 0;
+      if (list.length === 1) {
+        applyDiscoveredSpooler(list[0]);
+      }
+    } catch (e) {
+      errMsg = reportError("Wizard", e, false).summary;
+    } finally {
+      scanningSpoolers = false;
+    }
+  }
+
+  function applyDiscoveredSpooler(sp: DiscoveredSpoolerDto) {
+    if (sp.url !== spoolUrl.trim()) {
+      spoolToken = "";
+      activeSession = null;
+    }
+    spoolUrl = sp.url;
+    spoolHealthRes = null;
+    if (sp.auth_required) {
+      authAction = "login";
+    }
+  }
+
+  async function handleDisconnectExistingSession() {
+    errMsg = null;
+    await spoolerAuthLogout().catch(() => {});
+    spoolToken = "";
+    activeSession = null;
+    authAction = "login";
+  }
+
   function applyDiscovered(d: DiscoveredPrinterDto) {
     printerIp = d.ip;
     printerPort = d.port || 9100;
@@ -175,10 +225,12 @@
     testingSpool = true;
     errMsg = null;
     spoolHealthRes = null;
+    const targetUrl = spoolUrl.trim();
+    const effectiveTok = targetUrl === initialSpoolUrl ? spoolToken : "";
     try {
-      const h = await spoolerHealth(spoolUrl, spoolToken);
+      const h = await spoolerHealth(targetUrl, effectiveTok);
       spoolHealthRes = h;
-      if (h.auth_mode === "multiuser") authAction = "login";
+      if (h.auth_mode === "multiuser" && !activeSession) authAction = "login";
     } catch (e) {
       const raw = String(e);
       if (raw.includes("401")) authAction = "login";
@@ -195,14 +247,20 @@
     setExperienceLevel(experience, true);
     try {
       if (mode === "standalone") {
+        // Esce pulitamente dall'eventuale sessione Spooler precedente
+        await spoolerAuthLogout().catch(() => {});
+        spoolToken = "";
+        activeSession = null;
+
         await saveSpoolerConfig({
           enabled: false,
-          url: spoolUrl,
-          token: spoolToken,
-          origin_name: spoolOrigin,
+          url: spoolUrl.trim(),
+          token: "",
+          origin_name: spoolOrigin.trim(),
         }).catch(() => {});
 
-        if (printerName.trim() && printerIp.trim() && printerPpd.trim()) {
+        if (printerName.trim() && printerIp.trim()) {
+          const fallbackPpd = printerPpd.trim() || "tests/fixtures/bizhub-c224e.ppd";
           const updated = await savePrinterProfile(
             {
               id: printerId,
@@ -210,7 +268,7 @@
               ip: printerIp.trim(),
               raw_port: Number(printerPort) || 9100,
               snmp_community: "public",
-              ppd_path: printerPpd.trim(),
+              ppd_path: fallbackPpd,
               default_cmyk_icc: config?.printers[0]?.default_cmyk_icc ?? null,
               model_profile: printerModel || null,
             },
@@ -219,10 +277,14 @@
           onConfigUpdated(updated, updated.default_printer);
         }
       } else {
+        const cleanUrl = spoolUrl.trim().replace(/\/+$/, "");
+        const urlChanged = initialSpoolUrl.length > 0 && cleanUrl !== initialSpoolUrl;
+        const tokenToKeep = urlChanged || authAction !== "keep_open" ? "" : spoolToken.trim();
+
         await saveSpoolerConfig({
           enabled: true,
-          url: spoolUrl.trim(),
-          token: spoolToken.trim(),
+          url: cleanUrl,
+          token: tokenToKeep,
           origin_name: spoolOrigin.trim(),
         });
 
@@ -230,7 +292,7 @@
 
         if (authAction === "bootstrap" && authUser.trim() && authPass.length >= 6) {
           await spoolerAuthBootstrap({
-            urlOverride: spoolUrl.trim(),
+            urlOverride: cleanUrl,
             username: authUser.trim(),
             displayName: authDisplay.trim() || authUser.trim(),
             password: authPass,
@@ -238,7 +300,7 @@
           });
         } else if (authAction === "register" && authUser.trim() && authPass.length >= 6) {
           const reqUser = await spoolerAuthRegister({
-            urlOverride: spoolUrl.trim(),
+            urlOverride: cleanUrl,
             username: authUser.trim(),
             displayName: authDisplay.trim() || authUser.trim(),
             password: authPass,
@@ -247,14 +309,14 @@
           notices.push(t("account.register_pending_ok", { user: reqUser.username }));
         } else if (authAction === "login" && authUser.trim() && authPass) {
           await spoolerAuthLogin({
-            urlOverride: spoolUrl.trim(),
+            urlOverride: cleanUrl,
             username: authUser.trim(),
             password: authPass,
           });
         }
 
-        if (installIppOnSave && hostInfo?.can_auto_install && spoolUrl.trim()) {
-          const ippUrl = `${spoolUrl.trim().replace(/\/+$/, "")}/ipp/print`;
+        if (installIppOnSave && hostInfo?.can_auto_install && cleanUrl) {
+          const ippUrl = `${cleanUrl}/ipp/print`;
           const ippRes = await installVirtualIppPrinter("Keyplate Studio Hold", ippUrl).catch(
             () => null
           );
@@ -301,9 +363,18 @@
       hostInfo = hi;
       if (sp) {
         mode = sp.enabled ? "spooler" : "standalone";
-        if (sp.url) spoolUrl = sp.url;
+        if (sp.url) {
+          spoolUrl = sp.url;
+          initialSpoolUrl = sp.url.trim().replace(/\/+$/, "");
+        }
         if (sp.origin_name) spoolOrigin = sp.origin_name;
         spoolToken = sp.token;
+        if (sp.enabled && sp.url) {
+          const me = await spoolerAuthMe(sp.url, sp.token).catch(() => null);
+          if (me && me.auth_mode === "multiuser") {
+            activeSession = me;
+          }
+        }
       }
     })();
 
@@ -344,7 +415,7 @@
 
         <div class="hello-cta">
           <button type="button" class="btn-hero" onclick={() => goStep(1)}>
-            <span>{t("wizard.start_btn")}</span>
+            <span>{isReconfigure ? t("wizard.reconfigure_btn") : t("wizard.start_btn")}</span>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M4.5 10h11m-4.2-4.2L15.5 10l-4.2 4.2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -375,7 +446,6 @@
       </div>
 
       <div class="wiz-grid">
-        <!-- RAIL SINISTRO GRAFITE (Desktop) -->
         <aside class="wiz-rail">
           <div class="rail-brand">
             <img src="/keyplate-icon.png" alt="" class="rail-logo" />
@@ -421,7 +491,6 @@
           </div>
         </aside>
 
-        <!-- AREA CONTENUTI DESTRA -->
         <div class="wiz-main">
           <header class="wiz-top">
             <div class="wiz-mobile-brand">
@@ -503,7 +572,6 @@
                     </button>
                   </div>
 
-                  <!-- Anteprima UI live che si trasforma tra Base ed Esperto -->
                   <div class={["live-preview-box", experience]}>
                     <div class="lp-bar">
                       <span class="lp-title mono">{t("wizard.preview_label")}</span>
@@ -576,7 +644,6 @@
                     </button>
                   </div>
 
-                  <!-- Topologia animata -->
                   <div class="topo-strip" aria-hidden="true">
                     {#if mode === "standalone"}
                       <div class="topo-node"><strong>{t("wizard.topo_device")}</strong></div>
@@ -677,6 +744,54 @@
                   <p class="muted">{t("wizard.step3_spooler_subtitle")}</p>
 
                   <div class="wiz-form">
+                    <div class="inline-row">
+                      <button
+                        type="button"
+                        class="btn secondary sm"
+                        disabled={scanningSpoolers}
+                        onclick={handleScanSpoolers}
+                      >
+                        {scanningSpoolers ? t("wizard.scan_spooler_busy") : t("wizard.scan_spooler_btn")}
+                      </button>
+                      {#if spoolScanEmpty}
+                        <span class="small muted">{t("wizard.scan_spooler_none")}</span>
+                      {/if}
+                    </div>
+
+                    {#if foundSpoolers.length > 0}
+                      <div class="wiz-disc-list">
+                        {#each foundSpoolers as sp (sp.url)}
+                          <button
+                            type="button"
+                            class={["wiz-disc-chip", { active: spoolUrl.trim() === sp.url }]}
+                            onclick={() => applyDiscoveredSpooler(sp)}
+                          >
+                            <strong>{sp.ip}:{sp.port}</strong>
+                            <span class="mono muted">
+                              {sp.version ? `v${sp.version}` : "Spooler"} · {sp.auth_mode}
+                            </span>
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+
+                    {#if activeSession}
+                      <div class="session-strip">
+                        <span>
+                          {t("wizard.active_session_note", {
+                            user: activeSession.user.display_name || activeSession.user.username,
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          class="btn secondary sm"
+                          onclick={handleDisconnectExistingSession}
+                        >
+                          {t("wizard.disconnect_session")}
+                        </button>
+                      </div>
+                    {/if}
+
                     <div class="w-grid-2">
                       <label class="w-field">
                         <span>{t("settings.spooler.url_label")}</span>
@@ -901,7 +1016,6 @@
   .crop-mark.bl { bottom: 22px; left: 22px; border-bottom: 1.5px solid #152033; border-left: 1.5px solid #152033; }
   .crop-mark.br { bottom: 22px; right: 22px; border-bottom: 1.5px solid #152033; border-right: 1.5px solid #152033; }
 
-  /* STEP 0: HELLO */
   .hello-stage {
     position: relative;
     width: 100%;
@@ -1014,7 +1128,6 @@
     padding: 5px 13px;
     border-radius: 999px;
     cursor: pointer;
-    transition: border-color 0.14s ease, color 0.14s ease;
   }
   .hello-lang-pill.active {
     border-color: var(--ink);
@@ -1030,7 +1143,6 @@
   }
   .hello-cmyk-bar i { width: 20px; height: 3px; border-radius: 999px; }
 
-  /* STEPS 1..5: SPLIT-STAGE STUDIO SHELL */
   .wiz-shell {
     width: min(860px, 100%);
     max-height: min(88vh, 660px);
@@ -1063,7 +1175,6 @@
     min-height: 0;
   }
 
-  /* Left Graphite Rail */
   .wiz-rail {
     background: #131417;
     color: #d4d6dc;
@@ -1074,11 +1185,7 @@
     border-right: 1px solid #24262d;
   }
 
-  .rail-brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
+  .rail-brand { display: flex; align-items: center; gap: 10px; }
   .rail-logo { width: 32px; height: 32px; display: block; flex-shrink: 0; }
   .rail-brand strong { display: block; font-size: 0.98rem; color: #ffffff; line-height: 1.1; }
   .rail-brand span {
@@ -1115,7 +1222,6 @@
     font-weight: 500;
     text-align: left;
     cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
   }
   .rail-step:disabled { cursor: default; }
   .rail-step.done { color: #d4d6dc; }
@@ -1157,11 +1263,7 @@
     letter-spacing: 0.07em;
     color: #7c808c;
   }
-  .rail-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
+  .rail-pills { display: flex; flex-wrap: wrap; gap: 5px; }
   .rail-pills span {
     font-size: 0.66rem;
     padding: 2px 7px;
@@ -1170,14 +1272,7 @@
     color: #e4e6ec;
   }
 
-  /* Right Stage */
-  .wiz-main {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-  }
-
+  .wiz-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .wiz-top {
     padding: 12px 22px;
     border-bottom: 1px solid var(--border);
@@ -1188,22 +1283,10 @@
     flex-shrink: 0;
   }
 
-  .wiz-mobile-brand {
-    display: none;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.88rem;
-  }
+  .wiz-mobile-brand { display: none; align-items: center; gap: 8px; font-size: 0.88rem; }
   .wiz-mini-logo { width: 22px; height: 22px; display: block; }
-
   .wiz-progress { display: inline-flex; gap: 5px; }
-  .pbar {
-    width: 24px;
-    height: 3px;
-    border-radius: 999px;
-    background: var(--border);
-    transition: background 0.24s ease;
-  }
+  .pbar { width: 24px; height: 3px; border-radius: 999px; background: var(--border); transition: background 0.24s ease; }
   .pbar.active { background: var(--ink); }
 
   .wiz-skip-btn {
@@ -1217,55 +1300,19 @@
   }
   .wiz-skip-btn:hover { color: var(--text); }
 
-  .wiz-stage {
-    flex: 1;
-    overflow-y: auto;
-    padding: 22px 26px;
-  }
-
-  .wiz-pane {
-    display: flex;
-    flex-direction: column;
-    gap: 13px;
-  }
+  .wiz-stage { flex: 1; overflow-y: auto; padding: 22px 26px; }
+  .wiz-pane { display: flex; flex-direction: column; gap: 13px; }
   .wiz-pane.fwd { animation: pane-fwd 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
   .wiz-pane.back { animation: pane-back 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
 
-  @keyframes pane-fwd {
-    from { opacity: 0; transform: translateX(14px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-  @keyframes pane-back {
-    from { opacity: 0; transform: translateX(-14px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
+  @keyframes pane-fwd { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes pane-back { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
 
-  .wiz-kicker {
-    font-size: 0.67rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-  }
+  .wiz-kicker { font-size: 0.67rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .wiz-pane h2 { margin: -4px 0 0; font-size: 1.28rem; letter-spacing: -0.025em; }
+  .wiz-pane > p { margin: -6px 0 2px; font-size: 0.84rem; line-height: 1.45; }
 
-  .wiz-pane h2 {
-    margin: -4px 0 0;
-    font-size: 1.28rem;
-    letter-spacing: -0.025em;
-  }
-
-  .wiz-pane > p {
-    margin: -6px 0 2px;
-    font-size: 0.84rem;
-    line-height: 1.45;
-  }
-
-  .choice-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
+  .choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .choice-tile,
   .mode-tile {
     appearance: none;
@@ -1279,12 +1326,9 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   }
-  .choice-tile:hover,
-  .mode-tile:hover { border-color: var(--border-strong); }
-  .choice-tile.selected,
-  .mode-tile.selected {
+  .choice-tile:hover, .mode-tile:hover { border-color: var(--border-strong); }
+  .choice-tile.selected, .mode-tile.selected {
     background: #ffffff;
     border-color: var(--ink);
     box-shadow: 0 0 0 1px var(--ink), var(--shadow-sm);
@@ -1319,7 +1363,6 @@
     background: radial-gradient(circle, var(--ink) 45%, transparent 50%);
   }
 
-  /* Live UI Mini-Preview (Step 2) */
   .live-preview-box {
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -1328,7 +1371,6 @@
     display: flex;
     flex-direction: column;
   }
-
   .lp-bar {
     display: flex;
     align-items: center;
@@ -1342,42 +1384,13 @@
   .lp-title { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
   .lp-cap { font-size: 0.72rem; color: var(--text); font-weight: 500; }
 
-  .lp-frame {
-    display: grid;
-    grid-template-columns: 34px 168px minmax(0, 1fr);
-    height: 112px;
-    background: #eef0f4;
-  }
-  .lp-side {
-    background: #131417;
-    padding: 10px 8px;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-  }
-  .lp-side i {
-    display: block;
-    height: 5px;
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.18);
-  }
+  .lp-frame { display: grid; grid-template-columns: 34px 168px minmax(0, 1fr); height: 112px; background: #eef0f4; }
+  .lp-side { background: #131417; padding: 10px 8px; display: flex; flex-direction: column; gap: 7px; }
+  .lp-side i { display: block; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); }
   .lp-side i.on { background: #0095d9; }
-
-  .lp-ctrl {
-    background: #ffffff;
-    border-right: 1px solid var(--border);
-    padding: 9px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
+  .lp-ctrl { background: #ffffff; border-right: 1px solid var(--border); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }
   .lp-tabs { display: flex; gap: 4px; }
-  .lp-tabs span {
-    height: 7px;
-    flex: 1;
-    border-radius: 3px;
-    background: #e2e4ea;
-  }
+  .lp-tabs span { height: 7px; flex: 1; border-radius: 3px; background: #e2e4ea; }
   .lp-tabs span.active { background: #14161b; }
   .lp-row { height: 10px; border-radius: 4px; background: #eceef2; }
   .lp-row.short { width: 68%; }
@@ -1385,127 +1398,42 @@
   .lp-sliders i { display: block; height: 5px; border-radius: 99px; background: #cbd2df; }
   .lp-cta { margin-top: auto; height: 14px; border-radius: 5px; background: #14161b; width: 60%; }
 
-  .lp-stage {
-    padding: 8px 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    background: #dfe1e7;
-  }
-  .lp-plates {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    animation: lp-pop 0.22s ease;
-  }
-  @keyframes lp-pop {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .lp-plates i {
-    font-style: normal;
-    width: 14px;
-    height: 14px;
-    border-radius: 3px;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #ffffff;
-    display: grid;
-    place-items: center;
-  }
+  .lp-stage { padding: 8px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #dfe1e7; }
+  .lp-plates { display: inline-flex; align-items: center; gap: 4px; }
+  .lp-plates i { font-style: normal; width: 14px; height: 14px; border-radius: 3px; font-size: 0.56rem; font-weight: 800; color: #ffffff; display: grid; place-items: center; }
   .lp-plates .c { background: #0095d9; }
   .lp-plates .m { background: #d11572; }
   .lp-plates .y { background: #d49b00; }
   .lp-plates .k { background: #181a1f; }
-  .lp-tac {
-    font-size: 0.56rem;
-    font-weight: 700;
-    padding: 1px 5px;
-    border-radius: 3px;
-    background: #fef2f2;
-    color: #b91c1c;
-    border: 1px solid #fecaca;
-  }
+  .lp-tac { font-size: 0.56rem; font-weight: 700; padding: 1px 5px; border-radius: 3px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 
-  .lp-sheet {
-    width: 58px;
-    height: 74px;
-    background: #ffffff;
-    border: 1px solid #c4c9d4;
-    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
-    padding: 7px;
+  .lp-sheet { width: 58px; height: 74px; background: #ffffff; border: 1px solid #c4c9d4; box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12); padding: 7px; display: flex; align-items: center; justify-content: center; }
+  .lp-sheet.expert { width: 52px; height: 62px; outline: 1px dashed #0095d9; outline-offset: -4px; }
+  .lp-art { width: 100%; height: 100%; border-radius: 2px; background: linear-gradient(135deg, rgba(0, 149, 217, 0.28), rgba(209, 21, 114, 0.24), rgba(229, 180, 0, 0.26)); }
+
+  .topo-strip { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); }
+  .topo-node { padding: 6px 11px; border-radius: 7px; border: 1px solid var(--border-strong); background: #ffffff; font-size: 0.74rem; color: var(--text); white-space: nowrap; }
+  .topo-node.accent { border-color: var(--ink); background: #131417; color: #ffffff; }
+  .topo-wire { position: relative; flex: 1; height: 2px; background: #cbd2df; border-radius: 99px; overflow: hidden; }
+  .topo-wire .pulse { position: absolute; top: -1px; left: 0; width: 28%; height: 4px; border-radius: 99px; background: #0095d9; animation: kp-wire-run 1.8s linear infinite; }
+  .topo-wire .pulse.p2 { animation-delay: 0.9s; background: #d11572; }
+  @keyframes kp-wire-run { 0% { transform: translateX(-100%); } 100% { transform: translateX(420%); } }
+
+  .session-strip {
     display: flex;
     align-items: center;
-    justify-content: center;
-    transition: width 0.22s ease, height 0.22s ease;
-  }
-  .lp-sheet.expert {
-    width: 52px;
-    height: 62px;
-    outline: 1px dashed #0095d9;
-    outline-offset: -4px;
-  }
-  .lp-art {
-    width: 100%;
-    height: 100%;
-    border-radius: 2px;
-    background: linear-gradient(135deg, rgba(0, 149, 217, 0.28), rgba(209, 21, 114, 0.24), rgba(229, 180, 0, 0.26));
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e3a8a;
+    font-size: 0.77rem;
+    font-weight: 500;
   }
 
-  /* Animated Topology Strip (Step 3) */
-  .topo-strip {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface-alt);
-  }
-  .topo-node {
-    padding: 6px 11px;
-    border-radius: 7px;
-    border: 1px solid var(--border-strong);
-    background: #ffffff;
-    font-size: 0.74rem;
-    color: var(--text);
-    white-space: nowrap;
-  }
-  .topo-node.accent {
-    border-color: var(--ink);
-    background: #131417;
-    color: #ffffff;
-  }
-  .topo-wire {
-    position: relative;
-    flex: 1;
-    height: 2px;
-    background: #cbd2df;
-    border-radius: 99px;
-    overflow: hidden;
-  }
-  .topo-wire .pulse {
-    position: absolute;
-    top: -1px;
-    left: 0;
-    width: 28%;
-    height: 4px;
-    border-radius: 99px;
-    background: #0095d9;
-    animation: kp-wire-run 1.8s linear infinite;
-  }
-  .topo-wire .pulse.p2 {
-    animation-delay: 0.9s;
-    background: #d11572;
-  }
-  @keyframes kp-wire-run {
-    0% { transform: translateX(-100%); }
-    100% { transform: translateX(420%); }
-  }
-
-  /* Form controls */
   .wiz-form { display: flex; flex-direction: column; gap: 11px; }
   .w-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .span-2 { grid-column: 1 / -1; }
@@ -1528,8 +1456,7 @@
 
   .w-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .w-field span { font-size: 0.74rem; color: var(--muted); font-weight: 500; }
-  .w-field input,
-  .w-field select {
+  .w-field input, .w-field select {
     width: 100%;
     border: 1px solid var(--border-strong);
     border-radius: 8px;
@@ -1582,15 +1509,7 @@
   }
   .wiz-avatar-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-  /* Ready animated seal */
-  .ready-center {
-    padding: 16px 8px 8px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 10px;
-  }
+  .ready-center { padding: 16px 8px 8px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
   .ready-seal { width: 64px; height: 64px; margin-bottom: 2px; }
   .ready-seal svg { width: 100%; height: 100%; display: block; }
   .seal-ring {
@@ -1613,42 +1532,14 @@
   @keyframes kp-draw-ring { to { stroke-dashoffset: 0; } }
   @keyframes kp-draw-check { to { stroke-dashoffset: 0; } }
 
-  .ready-pill {
-    font-size: 0.73rem;
-    padding: 4px 11px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--surface-alt);
-    color: var(--text);
-  }
+  .ready-pill { font-size: 0.73rem; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-alt); color: var(--text); }
   .ready-sub { max-width: 440px; }
-  .ready-actions {
-    margin-top: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
+  .ready-actions { margin-top: 8px; display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 
   .ok-txt { color: #166534; }
   .err-txt { color: #991b1b; }
-  .wiz-err {
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
-    color: #991b1b;
-    font-size: 0.78rem;
-  }
-  .wiz-ok {
-    padding: 9px 12px;
-    border-radius: 8px;
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    color: #166534;
-    font-size: 0.78rem;
-  }
+  .wiz-err { padding: 9px 12px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.78rem; }
+  .wiz-ok { padding: 9px 12px; border-radius: 8px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; font-size: 0.78rem; }
 
   .wiz-foot {
     padding: 13px 22px;
@@ -1666,21 +1557,9 @@
     .wiz-rail { display: none; }
     .wiz-mobile-brand { display: inline-flex; }
     .wiz-stage { padding: 18px 16px; }
-    .choice-grid,
-    .w-grid-2,
-    .auth-seg { grid-template-columns: 1fr; }
+    .choice-grid, .w-grid-2, .auth-seg { grid-template-columns: 1fr; }
     .lp-frame { grid-template-columns: 24px 124px minmax(0, 1fr); }
     .topo-strip { flex-wrap: wrap; justify-content: center; }
     .topo-wire { min-width: 28px; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .topo-wire .pulse,
-    .seal-ring,
-    .seal-check,
-    .hello-word {
-      animation: none !important;
-      stroke-dashoffset: 0 !important;
-    }
   }
 </style>

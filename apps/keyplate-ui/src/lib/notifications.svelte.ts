@@ -1,7 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./api";
 
-export type NotificationKind = "job_completed" | "job_error" | "new_hold" | "snmp_alert" | "test";
+export type NotificationKind =
+  | "job_completed"
+  | "job_error"
+  | "new_hold"
+  | "snmp_alert"
+  | "update"
+  | "test";
 
 export interface NotificationPrefs {
   enabled: boolean;
@@ -9,6 +15,7 @@ export interface NotificationPrefs {
   onJobError: boolean;
   onNewHold: boolean;
   onSnmpAlerts: boolean;
+  onUpdates: boolean;
 }
 
 const STORAGE_KEY = "keyplate.notifications.prefs.v1";
@@ -19,6 +26,7 @@ const DEFAULT_PREFS: NotificationPrefs = {
   onJobError: true,
   onNewHold: true,
   onSnmpAlerts: true,
+  onUpdates: true,
 };
 
 function loadPrefs(): NotificationPrefs {
@@ -32,6 +40,7 @@ function loadPrefs(): NotificationPrefs {
       onJobError: parsed.onJobError ?? DEFAULT_PREFS.onJobError,
       onNewHold: parsed.onNewHold ?? DEFAULT_PREFS.onNewHold,
       onSnmpAlerts: parsed.onSnmpAlerts ?? DEFAULT_PREFS.onSnmpAlerts,
+      onUpdates: parsed.onUpdates ?? DEFAULT_PREFS.onUpdates,
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -66,6 +75,8 @@ function isKindEnabled(kind: NotificationKind): boolean {
       return prefs.onNewHold;
     case "snmp_alert":
       return prefs.onSnmpAlerts;
+    case "update":
+      return prefs.onUpdates;
   }
 }
 

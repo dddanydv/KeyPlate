@@ -3,12 +3,19 @@
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { getConfig, getPrinterStatus, isTauriRuntime } from "./lib/api";
+  import { APP_VERSION } from "./lib/appVersion";
   import { attachDrawerSwipe } from "./lib/drawerSwipe";
   import { getErrorLog, reportError } from "./lib/errorCenter.svelte";
   import { isBasic, syncExperienceWithRole } from "./lib/experienceProfile.svelte";
   import { translateAlert } from "./lib/formatters";
   import { t } from "./lib/i18n.svelte";
   import { notifyLocal } from "./lib/notifications.svelte";
+  import {
+    checkForStartupUpdate,
+    closeUpdateModal,
+    getActiveUpdate,
+    getUpdateModalOpen,
+  } from "./lib/updater.svelte";
   import { takePendingSharedFiles } from "./lib/printApi";
   import {
     getSpoolerConfig,
@@ -36,6 +43,7 @@
   import PrintView from "./components/PrintView.svelte";
   import ScanView from "./components/ScanView.svelte";
   import SettingsView from "./components/SettingsView.svelte";
+  import UpdateModal from "./components/UpdateModal.svelte";
   import WelcomeWizard from "./components/WelcomeWizard.svelte";
 
   const ONBOARDING_KEY = "keyplate.onboarding.done";
@@ -75,7 +83,17 @@
   let accountModalTab = $state<AccountModalTab>("profile");
   let accountSwitchMode = $state(false);
   let wizardOpen = $state(false);
+  let wizardSeq = $state(0);
+  let wizardIsReconfigure = $state(false);
   let tourOpen = $state(false);
+  const updateModalOpen = $derived(getUpdateModalOpen());
+  const activeUpdateInfo = $derived(getActiveUpdate());
+
+  function openWizard(reconfigure = true) {
+    wizardIsReconfigure = reconfigure;
+    wizardSeq += 1;
+    wizardOpen = true;
+  }
   const errorCount = $derived(getErrorLog().length);
   const basicMode = $derived(isBasic());
 
@@ -378,14 +396,18 @@
     await refreshAccountState(true);
   }
 
-  function finishWizard() {
+  async function finishWizard() {
     wizardOpen = false;
     try {
       localStorage.setItem(ONBOARDING_KEY, "1");
     } catch {
       // ignore
     }
-    refreshAccountState(true);
+    const freshCfg = await getConfig().catch(() => null);
+    if (freshCfg) {
+      await handleConfigUpdated(freshCfg, freshCfg.default_printer);
+    }
+    await refreshAccountState(true);
   }
 
   function startGuidedTour() {
@@ -455,12 +477,21 @@
       setTimeout(() => {
         if (!disposed) {
           splashVisible = false;
+          let openedWiz = false;
           try {
             if (localStorage.getItem(ONBOARDING_KEY) !== "1") {
-              wizardOpen = true;
+              openWizard(false);
+              openedWiz = true;
             }
           } catch {
             // ignore
+          }
+          if (!openedWiz) {
+            setTimeout(() => {
+              if (!disposed && !wizardOpen) {
+                void checkForStartupUpdate();
+              }
+            }, 3500);
           }
         }
       }, 380);
@@ -506,18 +537,26 @@
     const onSharedInbox = () => {
       if (!disposed) consumeSharedFiles();
     };
+    const onPermissionsUpdated = () => {
+      if (!disposed) {
+        void refreshAccountState(true);
+        void refreshFor(activePrinter);
+      }
+    };
     const onVisibility = () => {
       if (!disposed && document.visibilityState === "visible") {
         consumeSharedFiles();
       }
     };
     window.addEventListener("keyplate-shared-inbox", onSharedInbox);
+    window.addEventListener("keyplate-permissions-updated", onPermissionsUpdated);
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       disposed = true;
       detachSwipe();
       window.removeEventListener("keyplate-shared-inbox", onSharedInbox);
+      window.removeEventListener("keyplate-permissions-updated", onPermissionsUpdated);
       document.removeEventListener("visibilitychange", onVisibility);
       unlistenDrop?.();
       unlistenOpen?.();
@@ -532,12 +571,19 @@
 {/if}
 
 {#if wizardOpen}
-  <WelcomeWizard
-    {config}
-    onDone={finishWizard}
-    onStartTour={startGuidedTour}
-    onConfigUpdated={handleConfigUpdated}
-  />
+  {#key wizardSeq}
+    <WelcomeWizard
+      {config}
+      isReconfigure={wizardIsReconfigure}
+      onDone={finishWizard}
+      onStartTour={startGuidedTour}
+      onConfigUpdated={handleConfigUpdated}
+    />
+  {/key}
+{/if}
+
+{#if updateModalOpen && activeUpdateInfo}
+  <UpdateModal info={activeUpdateInfo} onClose={closeUpdateModal} />
 {/if}
 
 {#if tourOpen}
@@ -598,7 +644,7 @@
         {authRequired}
         {errorCount}
         onOpenModal={openAccountModal}
-        onOpenWizard={() => (wizardOpen = true)}
+        onOpenWizard={() => openWizard(true)}
         onOpenTour={startGuidedTour}
         onLogout={handleLogout}
       />
@@ -769,7 +815,7 @@
         </div>
       </div>
       <div class="version mono">
-        Keyplate v1.1.0 {!isTauriRuntime() ? `· ${t("app.preview_badge")}` : ""}
+        Keyplate v{APP_VERSION} {!isTauriRuntime() ? `· ${t("app.preview_badge")}` : ""}
       </div>
     </div>
   </aside>
@@ -802,7 +848,7 @@
           {authRequired}
           {errorCount}
           onOpenModal={openAccountModal}
-          onOpenWizard={() => (wizardOpen = true)}
+          onOpenWizard={() => openWizard(true)}
           onOpenTour={startGuidedTour}
           onLogout={handleLogout}
         />
@@ -853,7 +899,7 @@
           bind:activeCat={settingsCat}
           onSelectPrinter={handleSelectPrinter}
           onConfigUpdated={handleConfigUpdated}
-          onOpenWizard={() => (wizardOpen = true)}
+          onOpenWizard={() => openWizard(true)}
           onOpenTour={startGuidedTour}
         />
       {/if}

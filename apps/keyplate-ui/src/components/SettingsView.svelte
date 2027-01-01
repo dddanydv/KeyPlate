@@ -55,7 +55,8 @@
     type VirtualIppInstallResultDto,
   } from "../lib/settingsApi";
 
-  const APP_VERSION = "1.1.0";
+  import { APP_VERSION } from "../lib/appVersion";
+  import { openUpdateModal } from "../lib/updater.svelte";
   const ADV_PREF_KEY = "keyplate.settings.advanced";
 
   let {
@@ -522,6 +523,9 @@
     updateResult = null;
     try {
       updateResult = await checkAppUpdate(APP_VERSION);
+      if (updateResult.status === "update_available") {
+        openUpdateModal(updateResult);
+      }
     } catch (e) {
       updateErr = reportError("Updates", e).summary;
     } finally {

@@ -978,3 +978,18 @@ pub async fn spooler_export_accounting_csv(
     }
     Ok(csv)
 }
+
+#[tauri::command]
+pub async fn discover_lan_spoolers(
+    subnet: Option<String>,
+    port: Option<u16>,
+) -> Result<Vec<keyplate_net::DiscoveredSpooler>, String> {
+    let clean_sub = subnet
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    keyplate_net::discover_spoolers(clean_sub.as_deref(), port.unwrap_or(8740))
+        .await
+        .map_err(|e| e.to_string())
+}

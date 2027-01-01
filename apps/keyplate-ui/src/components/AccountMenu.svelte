@@ -101,7 +101,10 @@
     aria-label={t("account.menu_aria")}
     aria-expanded={open}
     aria-haspopup="menu"
-    onclick={() => (open = !open)}
+    onclick={(e) => {
+      e.stopPropagation();
+      open = !open;
+    }}
   >
     <span class={["acct-avatar", { hasPhoto: Boolean(avatarUrl), monogram: !avatarUrl && Boolean(initials) }]} aria-hidden="true">
       {#if avatarUrl}
@@ -137,7 +140,7 @@
   </button>
 
   {#if open}
-    <div class="acct-popover" role="menu">
+    <div class={["acct-popover", { "mobile-fixed": compact }]} role="menu">
       <div class="acct-hero">
         <button
           type="button"
@@ -475,6 +478,8 @@
     top: calc(100% + 10px);
     right: 0;
     width: min(276px, calc(100vw - 24px));
+    max-height: calc(100dvh - 82px);
+    overflow-y: auto;
     background: rgba(255, 255, 255, 0.88);
     backdrop-filter: blur(22px) saturate(170%);
     -webkit-backdrop-filter: blur(22px) saturate(170%);
@@ -486,8 +491,15 @@
       0 4px 14px -4px rgba(15, 23, 42, 0.08),
       inset 0 1px 0 rgba(255, 255, 255, 0.75);
     overflow: hidden;
-    z-index: 800;
+    z-index: 1200;
     animation: pop-in 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .acct-popover.mobile-fixed {
+    position: fixed;
+    top: calc(58px + env(safe-area-inset-top, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    z-index: 1500;
   }
 
   @keyframes pop-in {

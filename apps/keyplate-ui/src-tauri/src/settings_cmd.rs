@@ -742,3 +742,240 @@ pub async fn install_virtual_ipp_printer(
         })
     }
 }
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateInstallResultDto {
+    pub mode: String,
+    pub path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpdateProgressPayload {
+    downloaded: u64,
+    total: u64,
+    percent: u8,
+    stage: String,
+}
+
+fn sanitize_update_filename(raw: &str) -> String {
+    let clean: String = raw
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("keyplate-update")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if clean.is_empty() {
+        "keyplate-update.bin".to_string()
+    } else {
+        clean
+    }
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: tauri::AppHandle,
+    url: String,
+    file_name: String,
+    total_bytes: Option<u64>,
+) -> Result<UpdateInstallResultDto, String> {
+    let clean_url = url.trim().to_string();
+    if !clean_url.starts_with("https://") && !clean_url.starts_with("http://") {
+        return Err("URL aggiornamento non valido".to_string());
+    }
+    let safe_name = sanitize_update_filename(&file_name);
+
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .or_else(|_| app.path().app_config_dir())
+            .unwrap_or_else(|_| crate::state::data_dir());
+        std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        let payload = serde_json::json!({
+            "url": clean_url,
+            "fileName": safe_name,
+            "totalBytes": total_bytes.unwrap_or(0),
+        });
+        let tmp = data_dir.join("pending-apk-download.json.tmp");
+        let req_file = data_dir.join("pending-apk-download.json");
+        std::fs::write(&tmp, payload.to_string())
+            .map_err(|e| format!("impossibile preparare il download Android: {e}"))?;
+        std::fs::rename(&tmp, &req_file)
+            .map_err(|e| format!("impossibile avviare il download Android: {e}"))?;
+
+        return Ok(UpdateInstallResultDto {
+            mode: "android_native".to_string(),
+            path: data_dir.join("updates").join(&safe_name).display().to_string(),
+            message: "Download dell'APK avviato su Android...".to_string(),
+        });
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri::Emitter;
+
+        let dir = std::env::temp_dir().join("keyplate-updates");
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("impossibile creare cartella aggiornamenti: {e}"))?;
+        let dest = dir.join(&safe_name);
+        let _ = std::fs::remove_file(&dest);
+
+        let total_expected = total_bytes.unwrap_or(0);
+        let _ = app.emit(
+            "keyplate://update-progress",
+            UpdateProgressPayload {
+                downloaded: 0,
+                total: total_expected,
+                percent: 0,
+                stage: "downloading".to_string(),
+            },
+        );
+
+        let dest_watch = dest.clone();
+        let app_watch = app.clone();
+        let done_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done_watch = done_flag.clone();
+
+        let monitor = tokio::spawn(async move {
+            while !done_watch.load(std::sync::atomic::Ordering::Relaxed) {
+                let sz = std::fs::metadata(&dest_watch).map(|m| m.len()).unwrap_or(0);
+                let pct = if total_expected > 0 {
+                    ((sz.saturating_mul(100)) / total_expected).min(99) as u8
+                } else {
+                    0
+                };
+                let _ = app_watch.emit(
+                    "keyplate://update-progress",
+                    UpdateProgressPayload {
+                        downloaded: sz,
+                        total: total_expected,
+                        percent: pct,
+                        stage: "downloading".to_string(),
+                    },
+                );
+                tokio::time::sleep(Duration::from_millis(180)).await;
+            }
+        });
+
+        let dest_dl = dest.clone();
+        let url_dl = clean_url.clone();
+        let dl_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+            let mut cmd = {
+                #[cfg(target_os = "windows")]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let mut c = std::process::Command::new("curl.exe");
+                    c.creation_flags(0x0800_0000);
+                    c
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    std::process::Command::new("curl")
+                }
+            };
+            let out = cmd
+                .args([
+                    "-fL",
+                    "--retry",
+                    "2",
+                    "-sS",
+                    "-o",
+                    &dest_dl.display().to_string(),
+                    &url_dl,
+                ])
+                .output()
+                .map_err(|e| format!("impossibile avviare curl per il download: {e}"))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(format!("download aggiornamento fallito: {err}"));
+            }
+            let len = std::fs::metadata(&dest_dl).map(|m| m.len()).unwrap_or(0);
+            if len < 1024 {
+                return Err("file scaricato incompleto o vuoto".to_string());
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("errore thread download: {e}"))?;
+
+        done_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = monitor.await;
+        dl_res?;
+
+        let final_size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(total_expected);
+        let _ = app.emit(
+            "keyplate://update-progress",
+            UpdateProgressPayload {
+                downloaded: final_size,
+                total: final_size.max(total_expected),
+                percent: 100,
+                stage: "installing".to_string(),
+            },
+        );
+
+        #[cfg(target_os = "windows")]
+        {
+            let ext = dest
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let spawn_res = if ext == "msi" {
+                std::process::Command::new("msiexec")
+                    .args(["/i", &dest.display().to_string()])
+                    .spawn()
+            } else {
+                std::process::Command::new(&dest).spawn()
+            };
+            spawn_res.map_err(|e| format!("impossibile avviare l'installer: {e}"))?;
+            return Ok(UpdateInstallResultDto {
+                mode: "desktop_installer".to_string(),
+                path: dest.display().to_string(),
+                message: "Installer avviato! Segui la finestra di aggiornamento di Keyplate."
+                    .to_string(),
+            });
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&dest)
+                .spawn()
+                .map_err(|e| format!("impossibile aprire il pacchetto DMG: {e}"))?;
+            return Ok(UpdateInstallResultDto {
+                mode: "desktop_installer".to_string(),
+                path: dest.display().to_string(),
+                message: "Pacchetto DMG aperto! Trascina Keyplate in Applicazioni.".to_string(),
+            });
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(&dest) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = std::fs::set_permissions(&dest, perms);
+            }
+            if let Some(parent) = dest.parent() {
+                let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
+            }
+            return Ok(UpdateInstallResultDto {
+                mode: "desktop_installer".to_string(),
+                path: dest.display().to_string(),
+                message: format!("Aggiornamento scaricato e reso eseguibile: {}", dest.display()),
+            });
+        }
+    }
+}

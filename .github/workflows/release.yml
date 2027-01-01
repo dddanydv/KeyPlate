@@ -245,16 +245,40 @@ jobs:
           cp _pdfium_android/lib/libpdfium.so apps/keyplate-ui/src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libpdfium.so
           rm -rf _pdfium_android
 
-      - name: Build Android APK (aarch64)
+      - name: Build & sign Android APK (aarch64)
         working-directory: apps/keyplate-ui
-        run: npx tauri android build --apk --debug --target aarch64
-
-      - name: Collect APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          mkdir -p dist-artifacts
-          APK=$(find apps/keyplate-ui/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          cp "$APK" dist-artifacts/Keyplate-android-arm64.apk
-
+          mkdir -p ../../dist-artifacts
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Building signed release APK..."
+            npx tauri android build --apk --target aarch64
+            UNSIGNED_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
+            if [ -z "$UNSIGNED_APK" ]; then
+              UNSIGNED_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+            fi
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/keyplate-release.jks
+            "$BUILD_TOOLS/zipalign" -f 4 "$UNSIGNED_APK" /tmp/keyplate-aligned.apk
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks /tmp/keyplate-release.jks \
+              --ks-key-alias "${ANDROID_KEY_ALIAS:-keyplate}" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out ../../dist-artifacts/Keyplate-android-arm64.apk \
+              /tmp/keyplate-aligned.apk
+            "$BUILD_TOOLS/apksigner" verify --verbose ../../dist-artifacts/Keyplate-android-arm64.apk
+            rm -f /tmp/keyplate-release.jks /tmp/keyplate-aligned.apk
+          else
+            echo "WARNING: ANDROID_KEYSTORE_BASE64 not configured; falling back to debug APK."
+            npx tauri android build --apk --debug --target aarch64
+            APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+            cp "$APK" ../../dist-artifacts/Keyplate-android-arm64.apk
+          fi
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
         with:

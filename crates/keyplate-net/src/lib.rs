@@ -3,7 +3,10 @@ pub mod ipp;
 pub mod raw9100;
 pub mod snmp;
 
-pub use discovery::{DiscoveredPrinter, detect_local_ipv4_prefix, discover_printers};
+pub use discovery::{
+    DiscoveredPrinter, DiscoveredSpooler, detect_local_ipv4_prefix, discover_printers,
+    discover_spoolers,
+};
 pub use ipp::{
     IppError, IppPrintOptions, IppPrintResult, IppPrinterCapabilities, normalize_ipp_path,
     paper_keyword_to_ipp_media, probe_ipp_printer, send_ipp_print_job,
