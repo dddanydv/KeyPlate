@@ -126,6 +126,8 @@ jobs:
         working-directory: apps/keyplate-ui
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --target ${{ matrix.rust_target }}
 
       - name: Collect build artifacts (Windows)
@@ -136,7 +138,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $base = "target/${{ matrix.rust_target }}/release"
           Copy-Item "$base/${{ matrix.spooler_bin }}" "$out/${{ matrix.spooler_out }}"
-          Get-ChildItem "$base/bundle/nsis/*.exe", "$base/bundle/msi/*.msi" -ErrorAction SilentlyContinue |
+          Get-ChildItem "$base/bundle/nsis/*.exe", "$base/bundle/nsis/*.exe.sig", "$base/bundle/nsis/*.nsis.zip", "$base/bundle/nsis/*.nsis.zip.sig", "$base/bundle/msi/*.msi", "$base/bundle/msi/*.msi.sig" -ErrorAction SilentlyContinue |
             Copy-Item -Destination $out
 
       - name: Collect build artifacts (macOS / Linux)
@@ -148,7 +150,13 @@ jobs:
           base="target/${{ matrix.rust_target }}/release"
           cp "$base/${{ matrix.spooler_bin }}" "$out/${{ matrix.spooler_out }}"
           shopt -s nullglob
-          for f in "$base"/bundle/dmg/*.dmg "$base"/bundle/rpm/*.rpm "$base"/bundle/appimage/*.AppImage; do
+          for f in \
+            "$base"/bundle/dmg/*.dmg \
+            "$base"/bundle/macos/*.app.tar.gz \
+            "$base"/bundle/macos/*.app.tar.gz.sig \
+            "$base"/bundle/rpm/*.rpm \
+            "$base"/bundle/appimage/*.AppImage \
+            "$base"/bundle/appimage/*.AppImage.sig; do
             cp "$f" "$out/"
           done
           if [ "${{ matrix.label }}" = "linux-x64" ] && [ -f "apps/keyplate-ui/dist/index.html" ]; then
@@ -315,6 +323,14 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
+
+      - name: Generate signed Tauri updater manifest (latest.json)
+        run: |
+          python3 scripts/generate-updater-manifest.py \
+            --dir release-files \
+            --version "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --out release-files/latest.json
 
       - name: Generate SHA256SUMS.txt
         working-directory: release-files

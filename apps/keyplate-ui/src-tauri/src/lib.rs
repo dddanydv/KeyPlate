@@ -405,16 +405,18 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            use tauri::Manager;
-            if let Some(path) = extract_supported_file(args.iter().skip(1).map(String::as_str)) {
-                dispatch_open_file(app, path);
-            } else if let Some(win) = app.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
-        }));
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+                use tauri::Manager;
+                if let Some(path) = extract_supported_file(args.iter().skip(1).map(String::as_str)) {
+                    dispatch_open_file(app, path);
+                } else if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }))
+            .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     let app = builder

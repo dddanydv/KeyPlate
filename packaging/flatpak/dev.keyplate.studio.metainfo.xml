@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.keyplate.studio</id>
+  <name>KeyPlate Studio</name>
+  <summary>Open-source CMYK/ICC prepress studio and LAN print controller</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <url type="homepage">https://github.com/dddanydv/KeyPlate</url>
+  <url type="bugtracker">https://github.com/dddanydv/KeyPlate/issues</url>
+  <launchable type="desktop-id">dev.keyplate.studio.desktop</launchable>
+  <content_rating type="oars-1.1" />
+  <description>
+    <p>
+      KeyPlate Studio is an open-source prepress and network print-management suite
+      providing ICC CMYK separation, live Soft-Proofing, imposition (Step &amp; Repeat,
+      N-up, Booklet, VDP), PPD hardware control, SNMP telemetry, eSCL/WSD scanning,
+      and a self-hosted LAN print spooler.
+    </p>
+  </description>
+</component>

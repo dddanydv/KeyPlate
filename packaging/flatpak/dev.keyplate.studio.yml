@@ -1,0 +1,35 @@
+app-id: dev.keyplate.studio
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+command: keyplate-ui
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home:ro
+  - --filesystem=xdg-documents
+  - --talk-name=org.freedesktop.Notifications
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+  env:
+    CARGO_HOME: /run/build/keyplate/cargo
+modules:
+  - name: keyplate-ui
+    buildsystem: simple
+    build-commands:
+      - npm --prefix apps/keyplate-ui ci --offline
+      - npm --prefix apps/keyplate-ui run build
+      - cargo build --release --offline -p keyplate-ui
+      - install -Dm755 target/release/keyplate-ui /app/bin/keyplate-ui
+      - install -Dm644 packaging/flatpak/dev.keyplate.studio.desktop /app/share/applications/dev.keyplate.studio.desktop
+      - install -Dm644 packaging/flatpak/dev.keyplate.studio.metainfo.xml /app/share/metainfo/dev.keyplate.studio.metainfo.xml
+      - install -Dm644 apps/keyplate-ui/src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/dev.keyplate.studio.png
+    sources:
+      - type: dir
+        path: ../..

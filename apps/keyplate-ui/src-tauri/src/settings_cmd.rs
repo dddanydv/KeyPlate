@@ -825,6 +825,79 @@ pub async fn download_and_install_update(
     {
         use tauri::Emitter;
 
+        #[cfg(desktop)]
+        {
+            use tauri_plugin_updater::UpdaterExt;
+
+            if let Ok(updater) = app.updater()
+                && let Ok(Some(update)) = updater.check().await
+            {
+                let target_ver = update.version.clone();
+                let fallback_total = total_bytes.unwrap_or(0);
+                let _ = app.emit(
+                    "keyplate://update-progress",
+                    UpdateProgressPayload {
+                        downloaded: 0,
+                        total: fallback_total,
+                        percent: 0,
+                        stage: "downloading".to_string(),
+                    },
+                );
+
+                let app_prog = app.clone();
+                let app_done = app.clone();
+                let mut downloaded: u64 = 0;
+
+                update
+                    .download_and_install(
+                        move |chunk_len, content_len| {
+                            downloaded = downloaded.saturating_add(chunk_len as u64);
+                            let tot = content_len.unwrap_or(fallback_total);
+                            let pct = downloaded
+                                .saturating_mul(100)
+                                .checked_div(tot)
+                                .map_or(0, |v| v.min(99) as u8);
+                            let _ = app_prog.emit(
+                                "keyplate://update-progress",
+                                UpdateProgressPayload {
+                                    downloaded,
+                                    total: tot,
+                                    percent: pct,
+                                    stage: "downloading".to_string(),
+                                },
+                            );
+                        },
+                        move || {
+                            let _ = app_done.emit(
+                                "keyplate://update-progress",
+                                UpdateProgressPayload {
+                                    downloaded: fallback_total,
+                                    total: fallback_total,
+                                    percent: 100,
+                                    stage: "installing".to_string(),
+                                },
+                            );
+                        },
+                    )
+                    .await
+                    .map_err(|e| format!("aggiornamento firmato fallito (firma minisign o download): {e}"))?;
+
+                let app_restart = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(600));
+                    app_restart.restart();
+                });
+
+                return Ok(UpdateInstallResultDto {
+                    mode: "tauri_updater_signed".to_string(),
+                    path: target_ver.clone(),
+                    message: format!(
+                        "Aggiornamento v{target_ver} verificato crittograficamente (minisign). Riavvio in corso..."
+                    ),
+                });
+            }
+        }
+
         let dir = std::env::temp_dir().join("keyplate-updates");
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("impossibile creare cartella aggiornamenti: {e}"))?;

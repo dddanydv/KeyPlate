@@ -1,0 +1,8 @@
+{
+  "id": "dev.keyplate.studio",
+  "url": "https://github.com/dddanydv/KeyPlate",
+  "author": "dddanydv",
+  "name": "KeyPlate Studio",
+  "preferredApkIndex": 0,
+  "additionalSettings": "{\"includePrereleases\":false,\"apkFilterRegEx\":\"Keyplate-android-arm64\\\\.apk$\",\"autoApkFilterByArch\":true}"
+}

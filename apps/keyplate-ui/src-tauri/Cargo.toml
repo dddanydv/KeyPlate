@@ -37,3 +37,9 @@ reqwest = { workspace = true, features = ["json", "rustls-tls"] }
 
 [target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
 reqwest = { workspace = true, features = ["json", "native-tls"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "zip"] }

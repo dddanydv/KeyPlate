@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=KeyPlate Studio
+Comment=Open-source CMYK/ICC prepress studio and network print controller
+Exec=keyplate-ui %U
+Icon=dev.keyplate.studio
+Terminal=false
+Type=Application
+Categories=Graphics;Printing;Office;
+MimeType=application/pdf;image/png;image/jpeg;image/tiff;image/webp;image/bmp;
+StartupWMClass=keyplate-ui

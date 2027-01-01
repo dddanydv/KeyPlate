@@ -26,6 +26,7 @@
             },
     "bundle":  {
                    "active":  true,
+                   "createUpdaterArtifacts":  true,
                    "targets":  "all",
                    "category":  "GraphicsAndDesign",
                    "shortDescription":  "Open-source CMYK/ICC prepress studio and network print server",
@@ -97,5 +98,13 @@
                                                                            }
                                          }
                              }
-               }
+               },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYzRDYzQjE0MTJBQ0UxQjcKUldTMzRhd1NGRHZXODc1NWp4ZkhVbWw5NWcwTTVTeExVWWE4ZjJIN1J2L0ZLTitwdWV1SktPVEwK",
+            "endpoints": [
+                "https://github.com/dddanydv/KeyPlate/releases/latest/download/latest.json"
+            ]
+        }
+    }
 }
