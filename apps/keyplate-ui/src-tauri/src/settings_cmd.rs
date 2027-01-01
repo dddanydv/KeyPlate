@@ -814,11 +814,11 @@ pub async fn download_and_install_update(
         std::fs::rename(&tmp, &req_file)
             .map_err(|e| format!("impossibile avviare il download Android: {e}"))?;
 
-        return Ok(UpdateInstallResultDto {
+        Ok(UpdateInstallResultDto {
             mode: "android_native".to_string(),
             path: data_dir.join("updates").join(&safe_name).display().to_string(),
             message: "Download dell'APK avviato su Android...".to_string(),
-        });
+        })
     }
 
     #[cfg(not(target_os = "android"))]
@@ -850,11 +850,10 @@ pub async fn download_and_install_update(
         let monitor = tokio::spawn(async move {
             while !done_watch.load(std::sync::atomic::Ordering::Relaxed) {
                 let sz = std::fs::metadata(&dest_watch).map(|m| m.len()).unwrap_or(0);
-                let pct = if total_expected > 0 {
-                    ((sz.saturating_mul(100)) / total_expected).min(99) as u8
-                } else {
-                    0
-                };
+                let pct = sz
+                    .saturating_mul(100)
+                    .checked_div(total_expected)
+                    .map_or(0, |v| v.min(99) as u8);
                 let _ = app_watch.emit(
                     "keyplate://update-progress",
                     UpdateProgressPayload {
@@ -939,12 +938,12 @@ pub async fn download_and_install_update(
                 std::process::Command::new(&dest).spawn()
             };
             spawn_res.map_err(|e| format!("impossibile avviare l'installer: {e}"))?;
-            return Ok(UpdateInstallResultDto {
+            Ok(UpdateInstallResultDto {
                 mode: "desktop_installer".to_string(),
                 path: dest.display().to_string(),
                 message: "Installer avviato! Segui la finestra di aggiornamento di Keyplate."
                     .to_string(),
-            });
+            })
         }
 
         #[cfg(target_os = "macos")]
@@ -953,11 +952,11 @@ pub async fn download_and_install_update(
                 .arg(&dest)
                 .spawn()
                 .map_err(|e| format!("impossibile aprire il pacchetto DMG: {e}"))?;
-            return Ok(UpdateInstallResultDto {
+            Ok(UpdateInstallResultDto {
                 mode: "desktop_installer".to_string(),
                 path: dest.display().to_string(),
                 message: "Pacchetto DMG aperto! Trascina Keyplate in Applicazioni.".to_string(),
-            });
+            })
         }
 
         #[cfg(target_os = "linux")]
@@ -971,11 +970,11 @@ pub async fn download_and_install_update(
             if let Some(parent) = dest.parent() {
                 let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
             }
-            return Ok(UpdateInstallResultDto {
+            Ok(UpdateInstallResultDto {
                 mode: "desktop_installer".to_string(),
                 path: dest.display().to_string(),
                 message: format!("Aggiornamento scaricato e reso eseguibile: {}", dest.display()),
-            });
+            })
         }
     }
 }
