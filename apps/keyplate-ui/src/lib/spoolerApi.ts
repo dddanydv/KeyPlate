@@ -578,3 +578,44 @@ export async function spoolerExportAccountingCsv(): Promise<string | null> {
   if (!chosen) return null;
   return callRpc<string>("spooler_export_accounting_csv", { savePath: chosen });
 }
+
+export interface SpoolerUpdateStatusDto {
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release_url: string | null;
+  release_notes: string | null;
+  asset_name: string | null;
+  asset_url: string | null;
+  asset_size: number;
+  target_platform: string;
+  exe_path: string;
+  can_self_update: boolean;
+  cannot_update_reason: string | null;
+  is_admin: boolean;
+}
+
+export interface SpoolerUpdateApplyDto {
+  ok: boolean;
+  previous_version: string;
+  updated_to: string;
+  asset_name: string;
+  restarting: boolean;
+  message: string;
+}
+
+export async function spoolerCheckUpdate(): Promise<SpoolerUpdateStatusDto> {
+  if (!isTauriRuntime()) {
+    return webFetchJson<SpoolerUpdateStatusDto>("/api/system/update");
+  }
+  return callRpc<SpoolerUpdateStatusDto>("spooler_check_update");
+}
+
+export async function spoolerApplyUpdate(): Promise<SpoolerUpdateApplyDto> {
+  if (!isTauriRuntime()) {
+    return webFetchJson<SpoolerUpdateApplyDto>("/api/system/update/apply", {
+      method: "POST",
+    });
+  }
+  return callRpc<SpoolerUpdateApplyDto>("spooler_apply_update");
+}

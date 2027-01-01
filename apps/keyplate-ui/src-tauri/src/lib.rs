@@ -491,6 +491,8 @@ pub fn run() {
             spooler_cmd::save_spooler_config,
             spooler_cmd::spooler_health,
             spooler_cmd::discover_lan_spoolers,
+            spooler_cmd::spooler_check_update,
+            spooler_cmd::spooler_apply_update,
             spooler_cmd::spooler_list_jobs,
             spooler_cmd::spooler_upload_files,
             spooler_cmd::spooler_download_source,

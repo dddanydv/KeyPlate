@@ -5,7 +5,8 @@
    FileProvider e intent-filter ACTION_SEND / ACTION_SEND_MULTIPLE / ACTION_VIEW.
 3. Scrive MainActivity.kt con:
    - Edge-to-Edge safe area
-   - Permessi runtime + callback verso WebView (refresh immediato al Consenti)
+   - Canale notifiche IMPORTANCE_HIGH ("default") compatibile con tauri-plugin-notification
+   - Permessi runtime + riavvio pulito una tantum dopo il Consenti (elimina il toggle manuale)
    - Ricezione sicura file condivisi (content:// -> shared-inbox)
    - Downloader & installer APK in-app tramite FileProvider
 """
@@ -179,6 +180,8 @@ def patch_main_activity() -> None:
         package {pkg}
 
         import android.Manifest
+        import android.app.NotificationChannel
+        import android.app.NotificationManager
         import android.content.Intent
         import android.content.pm.PackageManager
         import android.graphics.Color
@@ -186,6 +189,9 @@ def patch_main_activity() -> None:
         import android.os.Build
         import android.os.Bundle
         import android.os.FileObserver
+        import android.os.Handler
+        import android.os.Looper
+        import android.os.Process
         import android.provider.OpenableColumns
         import android.view.View
         import android.view.ViewGroup
@@ -207,15 +213,24 @@ def patch_main_activity() -> None:
           companion object {{
             private const val PERM_REQ_CODE = 4201
             private const val PREFS_NAME = "keyplate_native_prefs"
-            private const val KEY_PERMS_ASKED = "runtime_perms_requested_v1"
+            private const val KEY_PERMS_ASKED = "runtime_perms_requested_v2"
+            private const val KEY_RESTARTED_AFTER_GRANT = "restarted_after_perm_grant_v1"
             private const val UPDATE_REQ_FILE = "pending-apk-download.json"
           }}
 
           private var updateObserver: FileObserver? = null
           private val updateBusy = AtomicBoolean(false)
+          private var hadNearbyPerm = false
+          private var hadNotifPerm = false
 
           override fun onCreate(savedInstanceState: Bundle?) {{
             super.onCreate(savedInstanceState)
+
+            ensureNotificationChannel()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+              hadNearbyPerm = hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+              hadNotifPerm = hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+            }}
 
             val contentView = findViewById<View>(android.R.id.content)
             contentView.setBackgroundColor(Color.parseColor("#131417"))
@@ -231,8 +246,22 @@ def patch_main_activity() -> None:
             ViewCompat.requestApplyInsets(contentView)
 
             startUpdateWatcher()
-            requestRuntimePermissionsIfNeeded()
             handleIncomingIntent(intent, notifyWebView = false)
+            window.decorView.post {{ requestRuntimePermissionsIfNeeded() }}
+          }}
+
+          override fun onResume() {{
+            super.onResume()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+              val nowNearby = hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+              val nowNotif = hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+              if (nowNearby != hadNearbyPerm || nowNotif != hadNotifPerm) {{
+                hadNearbyPerm = nowNearby
+                hadNotifPerm = nowNotif
+                if (nowNotif) ensureNotificationChannel()
+                dispatchWebViewEvent("keyplate-permissions-updated", null)
+              }}
+            }}
           }}
 
           override fun onDestroy() {{
@@ -253,9 +282,57 @@ def patch_main_activity() -> None:
             grantResults: IntArray
           ) {{
             super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-            if (requestCode == PERM_REQ_CODE) {{
-              dispatchWebViewEvent("keyplate-permissions-updated", null)
+            if (requestCode != PERM_REQ_CODE) return
+
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_PERMS_ASKED, true).commit()
+
+            val anyGranted = grantResults.any {{ it == PackageManager.PERMISSION_GRANTED }}
+            if (anyGranted) {{
+              ensureNotificationChannel()
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+                hadNearbyPerm = hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+                hadNotifPerm = hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+              }}
+
+              // Su Android 13+/One UI alcuni permessi di rete/notifiche entrano pienamente
+              // a regime solo su un processo avviato a permesso gia concesso: riavvio pulito una tantum.
+              if (!prefs.getBoolean(KEY_RESTARTED_AFTER_GRANT, false)) {{
+                prefs.edit().putBoolean(KEY_RESTARTED_AFTER_GRANT, true).commit()
+                restartAppProcessCleanly()
+                return
+              }}
             }}
+
+            dispatchWebViewEvent("keyplate-permissions-updated", null)
+          }}
+
+          private fun hasPerm(perm: String): Boolean =
+            ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+
+          private fun ensureNotificationChannel() {{
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            val ch = NotificationChannel(
+              "default",
+              "Keyplate Studio",
+              NotificationManager.IMPORTANCE_HIGH
+            ).apply {{
+              description = "Stampe, avvisi stampante SNMP e aggiornamenti Keyplate"
+              enableVibration(true)
+            }}
+            nm.createNotificationChannel(ch)
+          }}
+
+          private fun restartAppProcessCleanly() {{
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            val cn = launch?.component ?: componentName
+            val restartIntent = Intent.makeRestartActivityTask(cn)
+            startActivity(restartIntent)
+            finishAffinity()
+            Handler(Looper.getMainLooper()).postDelayed({{
+              Process.killProcess(Process.myPid())
+            }}, 150L)
           }}
 
           private fun requestRuntimePermissionsIfNeeded() {{
@@ -269,13 +346,14 @@ def patch_main_activity() -> None:
               Manifest.permission.NEARBY_WIFI_DEVICES
             )
             for (perm in candidates) {{
-              if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {{
+              if (!hasPerm(perm)) {{
                 toAsk.add(perm)
               }}
             }}
-            prefs.edit().putBoolean(KEY_PERMS_ASKED, true).apply()
             if (toAsk.isNotEmpty()) {{
               ActivityCompat.requestPermissions(this, toAsk.toTypedArray(), PERM_REQ_CODE)
+            }} else {{
+              prefs.edit().putBoolean(KEY_PERMS_ASKED, true).apply()
             }}
           }}
 

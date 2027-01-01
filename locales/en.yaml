@@ -1441,6 +1441,8 @@ notifications:
   test_body: "Local notifications are active on this device."
   update_available_title: "Keyplate {version} is available"
   update_available_body: "Update from v{current} to {version} directly from Keyplate."
+  spooler_update_title: "LAN Spooler {version} is available"
+  spooler_update_body: "Update keyplate-spooler from v{current} to {version} remotely."
 
 updater:
   kicker: "Update Available"
@@ -1453,3 +1455,12 @@ updater:
   download_error: "Could not download the update package."
   skip_version: "Skip this version"
   open_github: "View on GitHub"
+  spooler_only_title: "LAN Spooler update ready"
+  spooler_box_title: "Connected LAN Spooler"
+  spooler_update_btn: "Update Spooler"
+  spooler_busy_btn: "Updating…"
+  spooler_done_btn: "Updated"
+  spooler_applying: "Downloading & replacing binary on the Spooler server…"
+  spooler_done: "Spooler updated and reconnected on {version}."
+  spooler_restarting: "Spooler updated to {version} and restarting."
+  spooler_admin_only: "Sign in as a Spooler Admin to trigger remote server updates."

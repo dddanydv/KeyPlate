@@ -7,6 +7,7 @@ mod mobile_ui;
 mod model;
 mod openapi;
 mod store;
+mod updater;
 mod webhooks;
 mod worker;
 
@@ -100,6 +101,14 @@ struct Cli {
     /// Nuova password per --reset-password (min. 6 caratteri).
     #[arg(long)]
     new_password: Option<String>,
+
+    /// Controlla se esiste una nuova release di keyplate-spooler su GitHub ed esce.
+    #[arg(long, default_value_t = false)]
+    check_update: bool,
+
+    /// Scarica e installa l'ultima release di keyplate-spooler su questo server ed esce.
+    #[arg(long, default_value_t = false)]
+    self_update: bool,
 }
 
 #[derive(Clone)]
@@ -662,6 +671,32 @@ async fn get_health(
 ) -> Result<Json<SpoolHealth>, ApiErr> {
     let _ = state.auth.authenticate(&headers, None)?;
     Ok(Json(health_with_mode(&state)))
+}
+
+async fn check_system_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<updater::SpoolerUpdateStatus>, ApiErr> {
+    let ctx = state.auth.authenticate(&headers, None)?;
+    let status = updater::check_update(ctx.is_admin())
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(Json(status))
+}
+
+async fn apply_system_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<updater::SpoolerUpdateApplyResult>, ApiErr> {
+    let ctx = state.auth.authenticate(&headers, None)?;
+    if !ctx.is_admin() {
+        return Err(forbidden("Solo un Admin può aggiornare il server Spooler."));
+    }
+    let (res, exe_path) = updater::download_and_replace_binary(false)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    updater::spawn_clean_restart(exe_path);
+    Ok(Json(res))
 }
 
 async fn events_sse(
@@ -1444,6 +1479,35 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cli = Cli::parse();
+    if cli.check_update {
+        let st = updater::check_update(true).await?;
+        println!("Keyplate Spooler v{} ({})", st.current_version, st.target_platform);
+        match st.latest_version.as_deref() {
+            Some(latest) if st.update_available => {
+                println!("Aggiornamento disponibile: {latest}");
+                if let Some(asset) = st.asset_name.as_deref() {
+                    println!("Pacchetto: {asset} ({:.1} MB)", st.asset_size as f64 / (1024.0 * 1024.0));
+                }
+                if let Some(reason) = st.cannot_update_reason.as_deref() {
+                    println!("Nota: {reason}");
+                } else {
+                    println!("Esegui `keyplate-spooler --self-update` per aggiornare.");
+                }
+            }
+            Some(latest) => println!("Gia' aggiornato (ultima release: {latest})."),
+            None => println!("Nessuna release trovata su GitHub."),
+        }
+        return Ok(());
+    }
+    if cli.self_update {
+        let (res, _) = updater::download_and_replace_binary(false).await?;
+        println!(
+            "Aggiornato: v{} -> {} ({}). Riavvia il servizio se attivo (es. sudo systemctl restart keyplate-spooler).",
+            res.previous_version, res.updated_to, res.asset_name
+        );
+        return Ok(());
+    }
+
     let auth = AuthStore::open(cli.data_dir.clone(), cli.token)?;
     if let Some(target_user) = cli.reset_password.as_deref() {
         let new_pass = cli.new_password.as_deref().ok_or_else(|| {
@@ -1522,6 +1586,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/manifest.webmanifest", get(mobile_ui::serve_manifest))
         .route("/icon-mobile.png", get(mobile_ui::serve_icon))
         .route("/api/health", get(get_health))
+        .route("/api/system/update", get(check_system_update))
+        .route("/api/system/update/apply", post(apply_system_update))
         .route("/api/openapi.json", get(get_openapi_json))
         .route("/api/webhooks", get(list_webhooks).post(create_webhook))
         .route("/api/webhooks/{id}", delete(delete_webhook))

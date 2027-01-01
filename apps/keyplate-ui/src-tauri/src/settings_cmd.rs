@@ -967,6 +967,48 @@ pub async fn download_and_install_update(
                 perms.set_mode(0o755);
                 let _ = std::fs::set_permissions(&dest, perms);
             }
+
+            let is_appimage_download = dest
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("appimage"));
+
+            if is_appimage_download
+                && let Some(appimage_env) = std::env::var_os("APPIMAGE")
+                && !appimage_env.is_empty()
+            {
+                let target_appimage = std::path::PathBuf::from(&appimage_env);
+                if let Some(parent) = target_appimage.parent() {
+                    let staged = parent.join(format!(
+                        ".keyplate-update-{}.AppImage",
+                        std::process::id()
+                    ));
+                    if std::fs::copy(&dest, &staged).is_ok() {
+                        if let Ok(meta) = std::fs::metadata(&staged) {
+                            let mut perms = meta.permissions();
+                            perms.set_mode(0o755);
+                            let _ = std::fs::set_permissions(&staged, perms);
+                        }
+                        if std::fs::rename(&staged, &target_appimage).is_ok() {
+                            let _ = std::fs::remove_file(&dest);
+                            let relaunch_path = target_appimage.clone();
+                            let app_handle = app.clone();
+                            std::thread::spawn(move || {
+                                std::thread::sleep(Duration::from_millis(550));
+                                let _ = std::process::Command::new(&relaunch_path).spawn();
+                                app_handle.exit(0);
+                            });
+                            return Ok(UpdateInstallResultDto {
+                                mode: "linux_appimage_inplace".to_string(),
+                                path: target_appimage.display().to_string(),
+                                message: "AppImage aggiornata! Riavvio di Keyplate in corso...".to_string(),
+                            });
+                        }
+                        let _ = std::fs::remove_file(&staged);
+                    }
+                }
+            }
+
             if let Some(parent) = dest.parent() {
                 let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
             }

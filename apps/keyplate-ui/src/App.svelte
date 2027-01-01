@@ -13,6 +13,7 @@
   import {
     checkForStartupUpdate,
     closeUpdateModal,
+    getActiveSpoolerUpdate,
     getActiveUpdate,
     getUpdateModalOpen,
   } from "./lib/updater.svelte";
@@ -88,6 +89,7 @@
   let tourOpen = $state(false);
   const updateModalOpen = $derived(getUpdateModalOpen());
   const activeUpdateInfo = $derived(getActiveUpdate());
+  const activeSpoolerUpdate = $derived(getActiveSpoolerUpdate());
 
   function openWizard(reconfigure = true) {
     wizardIsReconfigure = reconfigure;
@@ -582,8 +584,12 @@
   {/key}
 {/if}
 
-{#if updateModalOpen && activeUpdateInfo}
-  <UpdateModal info={activeUpdateInfo} onClose={closeUpdateModal} />
+{#if updateModalOpen && (activeUpdateInfo || activeSpoolerUpdate)}
+  <UpdateModal
+    info={activeUpdateInfo}
+    spoolerUpdate={activeSpoolerUpdate}
+    onClose={closeUpdateModal}
+  />
 {/if}
 
 {#if tourOpen}

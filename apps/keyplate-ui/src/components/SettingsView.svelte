@@ -56,7 +56,7 @@
   } from "../lib/settingsApi";
 
   import { APP_VERSION } from "../lib/appVersion";
-  import { openUpdateModal } from "../lib/updater.svelte";
+  import { openUpdateModal, probeSpoolerUpdateSafe } from "../lib/updater.svelte";
   const ADV_PREF_KEY = "keyplate.settings.advanced";
 
   let {
@@ -522,9 +522,16 @@
     updateErr = null;
     updateResult = null;
     try {
-      updateResult = await checkAppUpdate(APP_VERSION);
-      if (updateResult.status === "update_available") {
-        openUpdateModal(updateResult);
+      const [appUpd, spUpd] = await Promise.all([
+        checkAppUpdate(APP_VERSION),
+        probeSpoolerUpdateSafe(),
+      ]);
+      updateResult = appUpd;
+      if (appUpd.status === "update_available" || spUpd?.update_available) {
+        openUpdateModal(
+          appUpd.status === "update_available" ? appUpd : null,
+          spUpd?.update_available ? spUpd : null
+        );
       }
     } catch (e) {
       updateErr = reportError("Updates", e).summary;

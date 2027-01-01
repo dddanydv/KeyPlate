@@ -993,3 +993,69 @@ pub async fn discover_lan_spoolers(
         .await
         .map_err(|e| e.to_string())
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpoolerUpdateStatusDto {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub release_url: Option<String>,
+    pub release_notes: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_url: Option<String>,
+    pub asset_size: u64,
+    pub target_platform: String,
+    pub exe_path: String,
+    pub can_self_update: bool,
+    pub cannot_update_reason: Option<String>,
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpoolerUpdateApplyDto {
+    pub ok: bool,
+    pub previous_version: String,
+    pub updated_to: String,
+    pub asset_name: String,
+    pub restarting: bool,
+    pub message: String,
+}
+
+#[tauri::command]
+pub async fn spooler_check_update() -> Result<SpoolerUpdateStatusDto, String> {
+    let cfg = load_or_create_config().spooler;
+    if !cfg.enabled {
+        return Err("Spooler non attivo".to_string());
+    }
+    let base = clean_base_url(&cfg.url)?;
+    let client = build_http_client(15)?;
+    let resp = apply_token(client.get(format!("{base}/api/system/update")), &cfg.token)
+        .send()
+        .await
+        .map_err(|e| format!("errore controllo aggiornamenti spooler: {e}"))?;
+    let resp = check_response(resp).await?;
+    resp.json::<SpoolerUpdateStatusDto>()
+        .await
+        .map_err(|e| format!("risposta update spooler non valida: {e}"))
+}
+
+#[tauri::command]
+pub async fn spooler_apply_update() -> Result<SpoolerUpdateApplyDto, String> {
+    let cfg = load_or_create_config().spooler;
+    if !cfg.enabled {
+        return Err("Spooler non attivo".to_string());
+    }
+    let base = clean_base_url(&cfg.url)?;
+    let client = build_http_client(180)?;
+    let resp = apply_token(
+        client.post(format!("{base}/api/system/update/apply")),
+        &cfg.token,
+    )
+    .send()
+    .await
+    .map_err(|e| format!("errore aggiornamento spooler: {e}"))?;
+    let resp = check_response(resp).await?;
+    resp.json::<SpoolerUpdateApplyDto>()
+        .await
+        .map_err(|e| format!("risposta apply update spooler non valida: {e}"))
+}

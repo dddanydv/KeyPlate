@@ -1039,7 +1039,7 @@ body,
     background: var(--sidebar-bg);
     color: #fafaf9;
     border-bottom: 1px solid #26282e;
-    z-index: 60;
+    z-index: 35;
   }
 
   .menu-btn {
@@ -1148,7 +1148,7 @@ body,
     background: rgba(15, 16, 18, 0.55);
     border: none;
     padding: 0;
-    z-index: 40;
+    z-index: 70;
     transition: opacity 0.22s ease;
     -webkit-tap-highlight-color: transparent;
   }
@@ -1168,7 +1168,7 @@ body,
       max(14px, env(safe-area-inset-left, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
-    z-index: 50;
+    z-index: 80;
     transform: translate3d(-100%, 0, 0);
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: 16px 0 40px rgba(0, 0, 0, 0.35);

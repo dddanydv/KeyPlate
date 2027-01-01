@@ -5,7 +5,12 @@
   import { isTauriRuntime } from "../lib/api";
   import { t } from "../lib/i18n.svelte";
   import { downloadAndInstallUpdate, type UpdateCheckDto } from "../lib/settingsApi";
-  import { skipUpdateVersion } from "../lib/updater.svelte";
+  import {
+    spoolerApplyUpdate,
+    spoolerHealth,
+    type SpoolerUpdateStatusDto,
+  } from "../lib/spoolerApi";
+  import { probeSpoolerUpdateSafe, skipUpdateVersion } from "../lib/updater.svelte";
 
   interface ProgressState {
     downloaded: number;
@@ -16,10 +21,12 @@
   }
 
   let {
-    info,
+    info = null,
+    spoolerUpdate = null,
     onClose,
   }: {
-    info: UpdateCheckDto;
+    info?: UpdateCheckDto | null;
+    spoolerUpdate?: SpoolerUpdateStatusDto | null;
     onClose: () => void;
   } = $props();
 
@@ -33,8 +40,28 @@
     stage: "idle",
   });
 
+  let spInfo = $state<SpoolerUpdateStatusDto | null>(null);
+  let spBusy = $state(false);
+  let spDone = $state(false);
+  let spStatus = $state<string | null>(null);
+  let spErr = $state<string | null>(null);
+
+  $effect(() => {
+    if (spoolerUpdate && !spInfo) {
+      spInfo = spoolerUpdate;
+    }
+  });
+
+  const hasAppUpdate = $derived(Boolean(info && info.status === "update_available" && info.latestVersion));
+  const targetVersion = $derived(info?.latestVersion ?? spInfo?.latest_version ?? "");
+  const displayCurrent = $derived(
+    hasAppUpdate
+      ? (info?.currentVersion ?? "").replace(/^v/i, "")
+      : (spInfo?.current_version ?? "").replace(/^v/i, "")
+  );
+
   const highlights = $derived.by(() => {
-    const raw = (info.releaseNotes ?? "").trim();
+    const raw = (info?.releaseNotes ?? spInfo?.release_notes ?? "").trim();
     if (!raw) return [t("updater.default_notes")];
     const lines = raw
       .split(/\r?\n/)
@@ -58,7 +85,10 @@
   }
 
   async function openReleasesPage() {
-    const url = info.releaseUrl || "https://github.com/dddanydv/KeyPlate/releases";
+    const url =
+      info?.releaseUrl ||
+      spInfo?.release_url ||
+      "https://github.com/dddanydv/KeyPlate/releases";
     if (isTauriRuntime()) {
       await openUrl(url).catch(() => window.open(url, "_blank"));
     } else {
@@ -67,7 +97,7 @@
   }
 
   async function handleDownloadInstall() {
-    if (!info.asset) {
+    if (!info?.asset) {
       await openReleasesPage();
       return;
     }
@@ -99,9 +129,50 @@
     }
   }
 
+  async function handleUpdateSpooler() {
+    if (!spInfo || spBusy) return;
+    spBusy = true;
+    spErr = null;
+    spStatus = t("updater.spooler_applying");
+    try {
+      const res = await spoolerApplyUpdate();
+      spStatus = res.message;
+
+      const wanted = res.updated_to.replace(/^v/i, "");
+      let reconnected = false;
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const h = await spoolerHealth().catch(() => null);
+        if (h && h.version.replace(/^v/i, "") === wanted) {
+          reconnected = true;
+          spDone = true;
+          spStatus = t("updater.spooler_done", { version: res.updated_to });
+          break;
+        }
+      }
+      if (!reconnected) {
+        spDone = true;
+        spStatus = t("updater.spooler_restarting", { version: res.updated_to });
+      }
+    } catch (e) {
+      spErr = String(e);
+      spStatus = null;
+    } finally {
+      spBusy = false;
+    }
+  }
+
   onMount(() => {
     let unlisten: (() => void) | null = null;
     let disposed = false;
+
+    if (!spInfo) {
+      void probeSpoolerUpdateSafe().then((res) => {
+        if (!disposed && res && res.update_available) {
+          spInfo = res;
+        }
+      });
+    }
 
     const applyProgress = (p: {
       downloaded?: number;
@@ -174,13 +245,15 @@
 
       <div class="upd-title-col">
         <span class="upd-kicker mono">{t("updater.kicker")}</span>
-        <h2>{t("updater.title")}</h2>
+        <h2>{hasAppUpdate ? t("updater.title") : t("updater.spooler_only_title")}</h2>
         <div class="upd-ver-row mono">
-          <span class="ver-old">v{info.currentVersion.replace(/^v/i, "")}</span>
+          <span class="ver-old">v{displayCurrent}</span>
           <span class="ver-arr" aria-hidden="true">→</span>
-          <span class="ver-new">{info.latestVersion}</span>
-          {#if info.asset?.size}
+          <span class="ver-new">{targetVersion}</span>
+          {#if hasAppUpdate && info?.asset?.size}
             <span class="ver-size">{formatMb(info.asset.size)}</span>
+          {:else if !hasAppUpdate && spInfo?.asset_size}
+            <span class="ver-size">{formatMb(spInfo.asset_size)}</span>
           {/if}
         </div>
       </div>
@@ -230,13 +303,50 @@
       {#if errMsg}
         <div class="upd-banner err">{errMsg}</div>
       {/if}
+
+      {#if spInfo && spInfo.update_available}
+        <div class="sp-upd-box">
+          <div class="sp-upd-head">
+            <div>
+              <strong>{t("updater.spooler_box_title")}</strong>
+              <span class="mono muted sp-meta">
+                v{spInfo.current_version} → {spInfo.latest_version} · {spInfo.target_platform}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn secondary sm"
+              disabled={spBusy || spDone || !spInfo.can_self_update || !spInfo.is_admin}
+              onclick={handleUpdateSpooler}
+            >
+              {spBusy
+                ? t("updater.spooler_busy_btn")
+                : spDone
+                  ? t("updater.spooler_done_btn")
+                  : t("updater.spooler_update_btn")}
+            </button>
+          </div>
+
+          {#if !spInfo.is_admin}
+            <div class="sp-note">{t("updater.spooler_admin_only")}</div>
+          {:else if !spInfo.can_self_update && spInfo.cannot_update_reason}
+            <div class="sp-note">{spInfo.cannot_update_reason}</div>
+          {/if}
+          {#if spStatus}
+            <div class="upd-banner ok">{spStatus}</div>
+          {/if}
+          {#if spErr}
+            <div class="upd-banner err">{spErr}</div>
+          {/if}
+        </div>
+      {/if}
     </div>
 
     <div class="upd-foot">
       <button
         type="button"
         class="upd-link"
-        onclick={() => info.latestVersion && skipUpdateVersion(info.latestVersion)}
+        onclick={() => targetVersion && skipUpdateVersion(targetVersion)}
       >
         {t("updater.skip_version")}
       </button>
@@ -245,18 +355,20 @@
         <button type="button" class="btn secondary sm" onclick={openReleasesPage}>
           {t("updater.open_github")}
         </button>
-        <button
-          type="button"
-          class="btn primary sm"
-          disabled={busy}
-          onclick={handleDownloadInstall}
-        >
-          {busy
-            ? t("updater.downloading")
-            : info.asset
-              ? t("updater.download_install")
-              : t("updater.open_github")}
-        </button>
+        {#if hasAppUpdate}
+          <button
+            type="button"
+            class="btn primary sm"
+            disabled={busy}
+            onclick={handleDownloadInstall}
+          >
+            {busy
+              ? t("updater.downloading")
+              : info?.asset
+                ? t("updater.download_install")
+                : t("updater.open_github")}
+          </button>
+        {/if}
       </div>
     </div>
   </div>
@@ -282,7 +394,7 @@
   }
 
   .upd-card {
-    width: min(490px, 100%);
+    width: min(510px, 100%);
     background: #ffffff;
     border: 1px solid var(--border-strong);
     border-radius: 14px;
@@ -318,7 +430,6 @@
   }
 
   .upd-logo-ring {
-    position: relative;
     width: 54px;
     height: 54px;
     border-radius: 14px;
@@ -335,17 +446,8 @@
     50% { transform: translateY(-3px); }
   }
 
-  .upd-logo {
-    width: 40px;
-    height: 40px;
-    display: block;
-  }
-
-  .upd-title-col {
-    flex: 1;
-    min-width: 0;
-  }
-
+  .upd-logo { width: 40px; height: 40px; display: block; }
+  .upd-title-col { flex: 1; min-width: 0; }
   .upd-kicker {
     display: block;
     font-size: 0.64rem;
@@ -354,40 +456,13 @@
     text-transform: uppercase;
     color: #0088c2;
   }
+  .upd-title-col h2 { margin: 2px 0 6px; font-size: 1.06rem; letter-spacing: -0.02em; }
 
-  .upd-title-col h2 {
-    margin: 2px 0 6px;
-    font-size: 1.08rem;
-    letter-spacing: -0.02em;
-  }
-
-  .upd-ver-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    font-size: 0.72rem;
-  }
-
-  .ver-old {
-    padding: 2px 7px;
-    border-radius: 5px;
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-    color: var(--muted);
-  }
+  .upd-ver-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.72rem; }
+  .ver-old { padding: 2px 7px; border-radius: 5px; background: var(--surface-alt); border: 1px solid var(--border); color: var(--muted); }
   .ver-arr { color: var(--muted); }
-  .ver-new {
-    padding: 2px 8px;
-    border-radius: 5px;
-    background: #131417;
-    color: #ffffff;
-    font-weight: 700;
-  }
-  .ver-size {
-    font-size: 0.68rem;
-    color: var(--muted);
-  }
+  .ver-new { padding: 2px 8px; border-radius: 5px; background: #131417; color: #ffffff; font-weight: 700; }
+  .ver-size { font-size: 0.68rem; color: var(--muted); }
 
   .upd-close {
     appearance: none;
@@ -405,20 +480,8 @@
   }
   .upd-close:hover { color: var(--text); border-color: var(--border-strong); }
 
-  .upd-body {
-    padding: 16px 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
-  }
-
-  .upd-sub {
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted);
-  }
+  .upd-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 11px; }
+  .upd-sub { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 
   .upd-notes {
     margin: 0;
@@ -429,7 +492,7 @@
     font-size: 0.82rem;
     line-height: 1.42;
     color: var(--text);
-    max-height: 175px;
+    max-height: 155px;
     overflow-y: auto;
   }
 
@@ -443,44 +506,34 @@
     border: 1px solid var(--border);
   }
 
-  .upd-prog-head {
+  .upd-prog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.74rem; font-weight: 600; }
+  .upd-prog-track { height: 6px; border-radius: 999px; background: #e2e5ec; overflow: hidden; }
+  .upd-prog-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0095d9 0%, #d11572 55%, #181a1f 100%); transition: width 0.2s ease; }
+  .upd-prog-fill.indeterminate { width: 38%; animation: upd-slide 1.2s ease-in-out infinite; }
+  @keyframes upd-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(300%); } }
+
+  .sp-upd-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border-strong);
+  }
+
+  .sp-upd-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    font-size: 0.74rem;
-    font-weight: 600;
+    gap: 10px;
+    flex-wrap: wrap;
   }
+  .sp-upd-head strong { display: block; font-size: 0.82rem; }
+  .sp-meta { display: block; font-size: 0.69rem; margin-top: 2px; }
+  .sp-note { font-size: 0.73rem; color: var(--muted); line-height: 1.38; }
 
-  .upd-prog-track {
-    height: 6px;
-    border-radius: 999px;
-    background: #e2e5ec;
-    overflow: hidden;
-  }
-
-  .upd-prog-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, #0095d9 0%, #d11572 55%, #181a1f 100%);
-    transition: width 0.2s ease;
-  }
-
-  .upd-prog-fill.indeterminate {
-    width: 38%;
-    animation: upd-slide 1.2s ease-in-out infinite;
-  }
-
-  @keyframes upd-slide {
-    0% { transform: translateX(-110%); }
-    100% { transform: translateX(300%); }
-  }
-
-  .upd-banner {
-    padding: 8px 11px;
-    border-radius: 8px;
-    font-size: 0.78rem;
-  }
+  .upd-banner { padding: 8px 11px; border-radius: 8px; font-size: 0.78rem; }
   .upd-banner.ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
   .upd-banner.err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
 
@@ -495,21 +548,7 @@
     flex-wrap: wrap;
   }
 
-  .upd-link {
-    appearance: none;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.76rem;
-    font-weight: 600;
-    cursor: pointer;
-    padding: 4px 2px;
-  }
+  .upd-link { appearance: none; border: 0; background: transparent; color: var(--muted); font-size: 0.76rem; font-weight: 600; cursor: pointer; padding: 4px 2px; }
   .upd-link:hover { color: var(--text); text-decoration: underline; }
-
-  .upd-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
+  .upd-actions { display: inline-flex; align-items: center; gap: 8px; }
 </style>
